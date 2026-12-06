@@ -24,8 +24,7 @@ Voraussetzungen: Node 22, pnpm 10, Docker (für Postgres).
 pnpm install
 docker compose up -d                 # Postgres auf localhost:5432
 cp apps/api/.env.example apps/api/.env
-pnpm db:generate                     # erzeugt die Migration aus dem Drizzle-Schema (einmalig, siehe Status)
-pnpm db:migrate
+pnpm db:migrate                      # wendet die Migrationen aus apps/api/drizzle an
 pnpm db:seed                         # Zug (Mojo, 2 Räume), Zürich (xoxo, 1 Raum), 2 Angebote
 pnpm dev                             # API auf http://localhost:3000
 ```
@@ -48,6 +47,8 @@ pnpm test
 
 ## Status
 
-Stand der ersten Session: siehe Abschnitt «Stand» in [CLAUDE.md](CLAUDE.md). Wichtig: `pnpm install`
-konnte in der Erstellungsumgebung nicht laufen; `pnpm-lock.yaml` und die Drizzle-Migration fehlen
-deshalb noch und müssen beim ersten lokalen Setup erzeugt und eingecheckt werden.
+Stand 2026-12-06: Abhängigkeiten sind installiert und im `pnpm-lock.yaml` festgehalten, die erste
+Drizzle-Migration liegt unter `apps/api/drizzle/`. `pnpm lint`, `pnpm typecheck` und `pnpm test`
+sind grün; Migration, Seed und `GET /v1/slots` wurden gegen ein lokales Postgres 16 geprüft.
+Noch nicht umgesetzt: Google-/iCal-Anbindung, Anfrage absenden, E-Mails, QR-Rechnung, Deployment.
+Details im Abschnitt «Stand» in [CLAUDE.md](CLAUDE.md).

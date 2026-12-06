@@ -87,14 +87,24 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
 
 ## Stand
 
-Erste Session (2026-12-06), erstellt in einer Umgebung **ohne Zugriff auf die npm-Registry**:
+Zweite Session (2026-12-06), mit Zugriff auf die npm-Registry. Das Gerüst der ersten Session ist
+jetzt vollständig installiert und ausgeführt:
 
-- Geprüft: `packages/core` (Typecheck strikt, alle Tests), `apps/api` Service- und Schema-Tests
-  (`slots.service.test.ts`, `slots.schema.test.ts`), Prettier.
-- **Nicht ausgeführt**, weil die Pakete nicht installierbar waren: `pnpm install` (kein
-  `pnpm-lock.yaml`), ESLint mit `typescript-eslint`, Vitest selbst (Tests liefen über einen
-  lokalen Ersatz-Runner), alles mit Hono, Drizzle und Vue (`app.ts`, `routes/slots.ts`,
-  `slots.route.test.ts`, `db/*`, `packages/widget`), `drizzle-kit generate` (keine Migration
-  im Repo). Versionen in den `package.json` sind bekannte, aber nicht aufgelöste Bereiche.
-- Erster Schritt der nächsten Session: `pnpm install`, `pnpm db:generate`, dann `pnpm lint`,
-  `pnpm typecheck`, `pnpm test` und allfällige Fehler beheben; Lockfile und Migration einchecken.
+- `pnpm install` läuft ohne Peer-Dependency-Warnungen; die Versionsbereiche in den `package.json`
+  blieben unverändert, `pnpm-lock.yaml` ist eingecheckt (u. a. TypeScript 5.9, ESLint 9,
+  typescript-eslint 8, Vitest 2, Vite 5, Hono 4, Drizzle ORM 0.38 / Kit 0.30, Zod 3, Vue 3.5).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` und `pnpm format:check` sind grün (core 57 Tests, api
+  21 Tests inkl. `slots.route.test.ts`; das Widget hat noch keine Tests). Einzige Korrektur am
+  Code: `apps/api/src/slots/service.ts` mit dem installierten Prettier neu formatiert.
+- Migration `apps/api/drizzle/0000_wooden_baron_zemo.sql` erzeugt und eingecheckt. Gegen ein
+  lokales Postgres 16 geprüft: `pnpm db:migrate`, `pnpm db:seed` (zweimal, idempotent), API mit
+  `CALENDAR_PROVIDER=fixture`: `/health` und `/v1/slots` antworten mit 200.
+- Der Seed legt keine Kalenderquellen an, `/v1/slots` liefert deshalb nach dem Seed eine leere
+  Slot-Liste (gewollt, Sicherheitsprinzip). Mit von Hand eingefügten Kalenderquellen und einem
+  bestätigten Termin lieferte `DrizzleSlotsRepository` + Fixture-Provider die erwarteten Slots
+  (Termin blockiert, Reisezeit-Puffer am anderen Standort).
+- Nicht geprüft: `docker compose up` (lokal lief Postgres direkt), `vite build` des Widgets.
+- Schemaänderungen ab jetzt: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
+
+Nächste Schritte: Google-Calendar-/iCal-Provider, «Anfrage absenden», E-Mails mit signierten
+Links, QR-Rechnung, Deployment. Offene Fragen siehe `docs/offene-fragen.md`.
