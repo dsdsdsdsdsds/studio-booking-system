@@ -1,0 +1,25 @@
+import { Hono } from 'hono'
+import { cors } from 'hono/cors'
+import { slotsRoute } from './routes/slots'
+import type { SlotsRouteOptions } from './routes/slots'
+
+export interface AppOptions extends SlotsRouteOptions {
+  /** Origins allowed to call the API from the browser (the statically generated website). */
+  corsOrigins?: string[]
+}
+
+export function createApp(options: AppOptions) {
+  const app = new Hono()
+
+  const allowedOrigins = options.corsOrigins ?? []
+  app.use('/v1/*', cors({ origin: (origin) => (allowedOrigins.includes(origin) ? origin : null) }))
+  app.get('/health', (c) => c.json({ status: 'ok' }))
+  app.route('/v1/slots', slotsRoute(options))
+
+  app.onError((error, c) => {
+    console.error(error)
+    return c.json({ error: { code: 'internal_error', message: 'Internal server error' } }, 500)
+  })
+
+  return app
+}
