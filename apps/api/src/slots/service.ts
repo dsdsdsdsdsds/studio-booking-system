@@ -44,10 +44,7 @@ export interface SlotsResult {
 }
 
 export type SlotsErrorCode =
-  | 'unknown_tenant'
-  | 'unknown_offer'
-  | 'unknown_location'
-  | 'invalid_range'
+  'unknown_tenant' | 'unknown_offer' | 'unknown_location' | 'invalid_range'
 
 export class SlotsQueryError extends Error {
   constructor(
@@ -148,28 +145,26 @@ export async function getSlots(deps: SlotsServiceDeps, query: SlotsQuery): Promi
 
   const [locationInputs, blocked, commitments] = await Promise.all([
     Promise.all(
-      locations.map(
-        async (location): Promise<LocationInput> => ({
-          id: location.id,
-          timezone: location.timezone,
-          availability: await Promise.all(location.availabilitySources.map(readFeed)),
-          studios: await Promise.all(
-            location.studios.map(async (studio) => ({
-              id: studio.id,
-              priority: studio.priority,
-              openingHours: studio.openingHours,
-              rooms: await Promise.all(
-                studio.rooms.map(async (room) => ({
-                  id: room.id,
-                  priority: room.priority,
-                  semantics: room.calendarSource?.semantics ?? 'busy',
-                  feed: room.calendarSource ? await readFeed(room.calendarSource) : null,
-                })),
-              ),
-            })),
-          ),
-        }),
-      ),
+      locations.map(async (location): Promise<LocationInput> => ({
+        id: location.id,
+        timezone: location.timezone,
+        availability: await Promise.all(location.availabilitySources.map(readFeed)),
+        studios: await Promise.all(
+          location.studios.map(async (studio) => ({
+            id: studio.id,
+            priority: studio.priority,
+            openingHours: studio.openingHours,
+            rooms: await Promise.all(
+              studio.rooms.map(async (room) => ({
+                id: room.id,
+                priority: room.priority,
+                semantics: room.calendarSource?.semantics ?? 'busy',
+                feed: room.calendarSource ? await readFeed(room.calendarSource) : null,
+              })),
+            ),
+          })),
+        ),
+      })),
     ),
     Promise.all(config.blockedSources.map(readFeed)),
     // Appointments at other locations matter up to one travel buffer away.
