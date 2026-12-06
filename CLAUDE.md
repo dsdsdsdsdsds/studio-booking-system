@@ -103,7 +103,8 @@ jetzt vollständig installiert und ausgeführt:
   Slot-Liste (gewollt, Sicherheitsprinzip). Mit von Hand eingefügten Kalenderquellen und einem
   bestätigten Termin lieferte `DrizzleSlotsRepository` + Fixture-Provider die erwarteten Slots
   (Termin blockiert, Reisezeit-Puffer am anderen Standort).
-- Nicht geprüft: `docker compose up` (lokal lief Postgres direkt), `vite build` des Widgets.
+- `vite build` des Widgets läuft durch. Nicht geprüft: `docker compose up` (lokal lief Postgres
+  direkt).
 - Schemaänderungen ab jetzt: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
 
 Nächste Schritte: Google-Calendar-/iCal-Provider, «Anfrage absenden», E-Mails mit signierten

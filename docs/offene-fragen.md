@@ -35,6 +35,13 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 10. **Mandanten-Isolation in der DB:** Fremdschlüssel prüfen `tenant_id` noch nicht mit
     (zusammengesetzte Schlüssel oder Row Level Security). Für einen Mandanten unkritisch, vor dem
     SaaS-Ausbau zu entscheiden.
+11. **Kalenderquellen im Seed:** Der Seed legt keine `calendar_sources` an, `CALENDAR_PROVIDER=fixture`
+    liefert darum ohne Handarbeit keine Slots. Soll der Seed für die lokale Entwicklung
+    Platzhalter-Quellen anlegen (z. B. hinter einem Schalter), oder bleibt das dem Einrichten der
+    echten Kalender vorbehalten?
+12. **Hauptversionen der Abhängigkeiten:** Die Bereiche der ersten Session lösen auf ESLint 9,
+    Vitest 2, Vite 5, Zod 3 und Drizzle ORM 0.38 auf; von allen gibt es neuere Hauptversionen.
+    Vorerst belassen (alles grün) – Aktualisierung vor dem Ausbau entscheiden.
 
 ## Annahmen in der Verfügbarkeitslogik
 
