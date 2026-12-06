@@ -1,0 +1,242 @@
+import type { OpeningHours } from '@studio-booking/core'
+import { sql } from 'drizzle-orm'
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
+
+/*
+ * Every table carries `tenant_id` (Pflichtenheft, section 13). For now there is one tenant;
+ * every query must still filter by tenant so the service can grow into a SaaS.
+ * Money is stored in Rappen (integer), instants as `timestamptz`.
+ */
+
+export const locationStatus = pgEnum('location_status', ['active', 'in_preparation'])
+export const bookingSystem = pgEnum('booking_system', ['ptminder', 'kenko', 'other'])
+/** `direct` = customer pays the trainer (default), `via_studio` = studio bills the customer. */
+export const paymentRoute = pgEnum('payment_route', ['direct', 'via_studio'])
+export const calendarSourceRole = pgEnum('calendar_source_role', [
+  'room', // occupancy or release windows of a studio room
+  'own_availability', // «Verfügbar» calendar of the trainer for one location
+  'own_blocked', // «Blockiert» calendar of the trainer, applies everywhere
+])
+export const calendarSourceType = pgEnum('calendar_source_type', ['google', 'ical'])
+export const feedSemantics = pgEnum('feed_semantics', ['busy', 'free'])
+/**
+ * Status model of a request (Pflichtenheft, section 6):
+ * angefragt → bestätigt / abgelehnt / Alternative vorgeschlagen / abgelaufen / storniert.
+ */
+export const requestStatus = pgEnum('request_status', [
+  'requested',
+  'confirmed',
+  'declined',
+  'alternative_proposed',
+  'expired',
+  'cancelled',
+])
+/** `not_applicable` = paid via the studio, no payment status kept here. */
+export const paymentStatus = pgEnum('payment_status', ['not_applicable', 'open', 'paid'])
+
+const id = () => uuid('id').primaryKey().defaultRandom()
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+
+export const tenants = pgTable(
+  'tenants',
+  {
+    id: id(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('tenants_slug_key').on(t.slug)],
+)
+
+const tenantId = () =>
+  uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id, { onDelete: 'cascade' })
+
+/** Availability rules and settings, one row per tenant. */
+export const settings = pgTable('settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: 'cascade' }),
+  timezone: text('timezone').notNull().default('Europe/Zurich'),
+  minLeadMinutes: integer('min_lead_minutes').notNull().default(1440),
+  horizonDays: integer('horizon_days').notNull().default(42),
+  slotGridMinutes: integer('slot_grid_minutes').notNull().default(30),
+  travelBufferMinutes: integer('travel_buffer_minutes').notNull().default(120),
+  feedMaxAgeMinutes: integer('feed_max_age_minutes').notNull().default(60),
+  requestExpiryHours: integer('request_expiry_hours').notNull().default(24),
+  updatedAt: updatedAt(),
+})
+
+export const locations = pgTable(
+  'locations',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    city: text('city').notNull(),
+    timezone: text('timezone').notNull().default('Europe/Zurich'),
+    status: locationStatus('status').notNull().default('active'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('locations_tenant_slug_key').on(t.tenantId, t.slug)],
+)
+
+export const studios = pgTable(
+  'studios',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    locationId: uuid('location_id')
+      .notNull()
+      .references(() => locations.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    /** Exact address, only shown in the confirmation (K8). */
+    address: text('address'),
+    /** Approximate location shown with every slot (quarter, walking distance to the station). */
+    areaDescription: text('area_description'),
+    bookingSystem: bookingSystem('booking_system').notNull(),
+    bookingPortalUrl: text('booking_portal_url'),
+    /** Lower number wins when several studios are free. */
+    priority: integer('priority').notNull().default(1),
+    hourlyRateRappen: integer('hourly_rate_rappen'),
+    openingHours: jsonb('opening_hours')
+      .$type<OpeningHours[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    paymentRoute: paymentRoute('payment_route').notNull().default('direct'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('studios_tenant_location_idx').on(t.tenantId, t.locationId)],
+)
+
+export const rooms = pgTable(
+  'rooms',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    studioId: uuid('studio_id')
+      .notNull()
+      .references(() => studios.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Lower number wins inside the studio. */
+    priority: integer('priority').notNull().default(1),
+    equipment: text('equipment'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('rooms_tenant_studio_idx').on(t.tenantId, t.studioId)],
+)
+
+export const offers = pgTable(
+  'offers',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    priceRappen: integer('price_rappen').notNull(),
+    currency: text('currency').notNull().default('CHF'),
+    /** Whether the offer can be requested through the form in the lean start. */
+    bookable: boolean('bookable').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('offers_tenant_slug_key').on(t.tenantId, t.slug)],
+)
+
+export const calendarSources = pgTable(
+  'calendar_sources',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    role: calendarSourceRole('role').notNull(),
+    /** Set for role `room`. */
+    roomId: uuid('room_id').references(() => rooms.id, { onDelete: 'cascade' }),
+    /** Set for role `own_availability`. */
+    locationId: uuid('location_id').references(() => locations.id, { onDelete: 'cascade' }),
+    type: calendarSourceType('type').notNull(),
+    /** Google calendar ID or iCal URL. */
+    externalRef: text('external_ref').notNull(),
+    /** Whether events mean «occupied» or «release window»; only relevant for role `room`. */
+    semantics: feedSemantics('semantics').notNull().default('busy'),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    lastSyncError: text('last_sync_error'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('calendar_sources_tenant_role_idx').on(t.tenantId, t.role),
+    uniqueIndex('calendar_sources_room_key').on(t.roomId),
+  ],
+)
+
+export const requests = pgTable(
+  'requests',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    /** Human-readable request number, also used as payment reference basis. */
+    reference: text('reference').notNull(),
+    locationId: uuid('location_id')
+      .notNull()
+      .references(() => locations.id, { onDelete: 'restrict' }),
+    offerId: uuid('offer_id')
+      .notNull()
+      .references(() => offers.id, { onDelete: 'restrict' }),
+    /** Intended resp. booked studio and room. */
+    studioId: uuid('studio_id').references(() => studios.id, { onDelete: 'set null' }),
+    roomId: uuid('room_id').references(() => rooms.id, { onDelete: 'set null' }),
+    // No separate customer base: contact data belongs to the request.
+    customerName: text('customer_name').notNull(),
+    customerEmail: text('customer_email').notNull(),
+    customerPhone: text('customer_phone').notNull(),
+    message: text('message'),
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    status: requestStatus('status').notNull().default('requested'),
+    /** End of the provisional hold while the request is open. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    // Payment
+    amountRappen: integer('amount_rappen').notNull(),
+    currency: text('currency').notNull().default('CHF'),
+    paymentReference: text('payment_reference'),
+    paymentStatus: paymentStatus('payment_status').notNull().default('open'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('requests_tenant_reference_key').on(t.tenantId, t.reference),
+    index('requests_tenant_status_starts_idx').on(t.tenantId, t.status, t.startsAt),
+  ],
+)
+
+/** Log of all status changes (Pflichtenheft, section 12, «Betrieb»). */
+export const requestEvents = pgTable(
+  'request_events',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    requestId: uuid('request_id')
+      .notNull()
+      .references(() => requests.id, { onDelete: 'cascade' }),
+    fromStatus: requestStatus('from_status'),
+    toStatus: requestStatus('to_status').notNull(),
+    note: text('note'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('request_events_tenant_request_idx').on(t.tenantId, t.requestId)],
+)
