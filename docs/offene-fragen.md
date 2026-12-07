@@ -219,10 +219,13 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       ist darum eine Rechnung: MWST-Nummer beim Absender, Rechnungsdatum, Name des Kunden,
       Leistung und Termin, Betrag mit Satz und enthaltenem Steuerbetrag. Nummer und Satz sind
       Einstellungen (`settings.vat_number`, `vat_rate_basis_points`, 810 = 8.1 %); ohne beide
-      erscheint keine MWST-Zeile. **Annahmen, bitte mit der Treuhänderin bzw. dem Treuhänder
-      klären:** (a) die Preise der Angebote verstehen sich inklusive MWST, (b) welcher Satz gilt,
-      (c) ob Name ohne Adresse des Kunden genügt (für Beträge bis CHF 400 verlangt das Gesetz
-      keine Angaben zum Empfänger, darüber Name und Ort).
+      erscheint keine MWST-Zeile. **Bestätigt von der Betreiberin (2026-12-07):** Die Preise
+      verstehen sich inklusive MWST. Zum Satz lautete die Antwort «stimmt» – verstanden als
+      8.1 % wie im Muster; beim Einrichten nochmals nachfragen (im Code ist kein Satz fest
+      hinterlegt). Offen bleibt der Empfänger: Auf der Rechnung steht nur der Name. Bis CHF 400
+      verlangt das Gesetz keine Angaben zum Empfänger; für höhere Beträge (z. B. eine Serie auf
+      einer Rechnung) müsste das Formular den Wohnort erheben. Die Adresse aus dem
+      Zahlungseingang im E-Banking ersetzt das nicht (sie steht nicht auf der Rechnung).
     - **Zahlungsfrist – entschieden (2026-12-07): sofort fällig.** Steht auf der Rechnung und im
       Text der Zusage.
     - **Kein Zahlungspflichtiger auf der Rechnung:** Das Feld bleibt leer, weil keine Adresse
