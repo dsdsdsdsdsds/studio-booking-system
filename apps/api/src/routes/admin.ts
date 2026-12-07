@@ -29,7 +29,7 @@ import {
 import { formatDeadline } from '../mail/format'
 import type { Mailer } from '../mail/mailer'
 import type { MailSettings } from '../mail/templates'
-import type { PaymentMethod } from '../payment/method'
+import type { Payments } from '../payment/payments'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import { catalogRoutes, catalogTitles } from './admin-catalog'
 import { layout, respond, selectInput, textInput } from './pages'
@@ -41,7 +41,7 @@ export interface AdminRouteOptions {
   admin: AdminRepository
   catalog: CatalogRepository
   /** Asked whether payment is set up, for the overview. */
-  payment: PaymentMethod
+  payment: Payments
   calendar: CalendarProvider
   /** Sends the login link; it only ever goes to the operator's own address. */
   mailer: Mailer

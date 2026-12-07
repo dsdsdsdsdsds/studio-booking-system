@@ -80,10 +80,8 @@ describe('submitRequest', () => {
         expiresAt: NOW + 24 * HOUR,
         amountRappen: 14_000,
         currency: 'CHF',
-        paymentStatus: 'open',
         cancelledBy: null,
         cancellationFee: false,
-        billingAddress: null,
         createdAt: NOW,
       },
     ])
@@ -109,12 +107,19 @@ describe('submitRequest', () => {
     expect(requests.requests[0]).toMatchObject({ endsAt: wed(10, 30), roomId: 'mojo-2' })
   })
 
-  it('keeps no payment status if the studio charges the customer itself', async () => {
+  it('leaves payment to the payment part: a claim from the confirmation on, none if the studio charges', async () => {
+    const direct = requestDeps()
+    await submitRequest(direct.deps, anna())
+    expect(direct.claim()).toBeUndefined()
+    await confirmRequest(direct.deps, { tenantSlug: 'default', requestId: 'request-1' })
+    expect(direct.claim()).toEqual({ status: 'open', billingAddress: null })
+
     const config = tenantConfig()
     config.locations[0]!.studios[0]!.paymentRoute = 'via_studio'
-    const { deps, requests } = requestDeps({ config })
-    await submitRequest(deps, anna())
-    expect(requests.requests[0]?.paymentStatus).toBe('not_applicable')
+    const viaStudio = requestDeps({ config })
+    await submitRequest(viaStudio.deps, anna())
+    await confirmRequest(viaStudio.deps, { tenantSlug: 'default', requestId: 'request-1' })
+    expect(viaStudio.claim()).toBeUndefined()
   })
 
   it('never returns the studio, the room or internal IDs to the customer', async () => {
@@ -450,7 +455,6 @@ describe('applyRetention (60 days)', () => {
       locationId: 'loc-zug',
       offerId: 'o2',
       amountRappen: 14_000,
-      paymentStatus: 'paid',
       personalDataRemovedAt: clock.now,
     })
     // Processed once only.
@@ -529,14 +533,14 @@ describe('applyRetention (60 days)', () => {
 
 describe('markRequestPaid', () => {
   it('only applies to confirmed appointments awaiting payment', async () => {
-    const { deps, requests } = requestDeps()
+    const { deps, claim } = requestDeps()
     await submitRequest(deps, anna())
     const pay = () =>
       errorCode(markRequestPaid(deps, { tenantSlug: 'default', requestId: 'request-1' }))
     expect(await pay()).toBe('not_open')
     await confirmRequest(deps, { tenantSlug: 'default', requestId: 'request-1' })
     expect(await pay()).toBeNull()
-    expect(requests.requests[0]?.paymentStatus).toBe('paid')
+    expect(claim()?.status).toBe('paid')
     expect(await pay()).toBe('not_open')
   })
 })

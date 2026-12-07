@@ -6,12 +6,14 @@ import { createApp } from './app'
 import { createCalendarProvider } from './calendar/factory'
 import { DrizzleCalendarSyncRepository } from './db/calendar-sync-repository'
 import { DrizzleAdminRepository } from './db/admin-repository'
+import { DrizzlePaymentLedger } from './db/payment-ledger'
 import { DrizzleCatalogRepository } from './db/catalog-repository'
 import {
   alertGivenUpMail,
   alertMissingPayment,
   checkCalendarHealth,
 } from './alerts/operator-alerts'
+import { createPayments } from './payment/payments'
 import { QrBillPayment, payeeFromSettings } from './payment/qr-bill-method'
 import { createDb } from './db/client'
 import { DrizzleMailOutbox } from './db/mail-outbox'
@@ -46,9 +48,13 @@ const calendar = createCalendarProvider(
 )
 
 const admin = new DrizzleAdminRepository(db)
-// How customers pay. The booking part only knows the `PaymentMethod` interface; to pay another
-// way, put another implementation here.
-const payment = new QrBillPayment((tenantId) => admin.getSettings(tenantId).then(payeeFromSettings))
+// The payment part: its own storage of what is owed and paid, and the way of paying. The
+// booking part only knows the `Payments` interface; to pay another way, put another
+// `PaymentMethod` here.
+const payment = createPayments({
+  ledger: new DrizzlePaymentLedger(db),
+  method: new QrBillPayment((tenantId) => admin.getSettings(tenantId).then(payeeFromSettings)),
+})
 
 const services = {
   payment,

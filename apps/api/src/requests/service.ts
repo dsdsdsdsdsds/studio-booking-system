@@ -2,7 +2,8 @@ import { DAY, HOUR, MINUTE, isFreeOfCommitments } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import { DEFAULT_LOCALE, localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
-import type { PaymentMethod } from '../payment/method'
+import type { BillingAddress, PaymentContext } from '../payment/method'
+import type { Payments } from '../payment/payments'
 import type { LocationConfig, OfferConfig, TenantConfig } from '../slots/repository'
 import { SlotsQueryError, formatLocal, searchSlots } from '../slots/service'
 import type { SlotsServiceDeps } from '../slots/service'
@@ -12,15 +13,14 @@ import type {
   RequestRecord,
   RequestsRepository,
   RetentionResult,
-  BillingAddress,
 } from './repository'
 
 export interface RequestsServiceDeps extends SlotsServiceDeps {
   requests: RequestsRepository
   /** New request number; injected so that tests are deterministic. */
   generateReference: () => string
-  /** How customers pay; the booking part only knows this interface. */
-  payment: PaymentMethod
+  /** The payment part; the booking part only knows this interface. */
+  payment: Payments
 }
 
 export type RequestErrorCode =
@@ -161,7 +161,6 @@ export async function submitRequest(
   })
   if (duplicate) return receipt(duplicate, location, offer, false)
 
-  const studio = location.studios.find((s) => s.id === slot.studioId)
   const guard = config.settings.pendingRequestsBlock
     ? conflictGuard(slot, now, config.settings)
     : null
@@ -187,7 +186,6 @@ export async function submitRequest(
         expiresAt: now + config.requestExpiryHours * HOUR,
         amountRappen: offer.priceRappen,
         currency: offer.currency,
-        paymentStatus: studio?.paymentRoute === 'via_studio' ? 'not_applicable' : 'open',
         createdAt: now,
       },
       guard,
@@ -205,6 +203,17 @@ async function loadConfig(deps: RequestsServiceDeps, tenantSlug: string): Promis
   const config = await deps.repository.loadTenantConfig(tenantSlug)
   if (!config) throw new SlotsQueryError('unknown_tenant', `Unknown tenant "${tenantSlug}"`)
   return config
+}
+
+/** The request as the payment part needs it, or `null` if its offer or location is gone. */
+export function paymentContext(
+  deps: Pick<RequestsServiceDeps, 'now'>,
+  config: TenantConfig,
+  request: RequestRecord,
+): PaymentContext | null {
+  const offer = config.offers.find((o) => o.id === request.offerId)
+  const location = config.locations.find((l) => l.id === request.locationId)
+  return offer && location ? { config, request, offer, location, now: deps.now() } : null
 }
 
 /**
@@ -243,7 +252,12 @@ export async function confirmRequest(
     guard: conflictGuard(candidate, now, config.settings),
     notify: ['request_confirmed_customer'],
   })
-  if (result.ok) return result.request
+  if (result.ok) {
+    // From now on the amount is due; who collects it and how is up to the payment part.
+    const payment = paymentContext(deps, config, result.request)
+    if (payment) await deps.payment.due(payment)
+    return result.request
+  }
   if (result.reason === 'conflict') {
     throw new RequestError('conflict', 'Another confirmed appointment is in the way')
   }
@@ -304,15 +318,18 @@ export async function remindOfExpiringRequests(
   ])
 }
 
-/** Marks a confirmed appointment as paid; afterwards its contact data falls under the retention. */
+/** Marks the payment of an appointment as received; afterwards its contact data falls under the retention. */
 export async function markRequestPaid(
   deps: RequestsServiceDeps,
   input: { tenantSlug: string; requestId: string },
 ): Promise<RequestRecord> {
   const config = await loadConfig(deps, input.tenantSlug)
-  const paid = await deps.requests.markPaid(config.tenantId, input.requestId, deps.now())
-  if (!paid) throw new RequestError('not_open', 'No confirmed appointment awaiting payment')
-  return paid
+  const request = await deps.requests.findRequest(config.tenantId, input.requestId)
+  const payment = request ? paymentContext(deps, config, request) : null
+  if (!request || !payment || !(await deps.payment.markPaid(payment))) {
+    throw new RequestError('not_open', 'No appointment awaiting payment')
+  }
+  return request
 }
 
 /**
@@ -323,10 +340,19 @@ export async function markRequestPaid(
 export async function applyRetention(
   deps: RequestsServiceDeps,
   tenantSlug: string,
-): Promise<RetentionResult> {
+): Promise<Pick<RetentionResult, 'appointments' | 'anonymized'>> {
   const config = await loadConfig(deps, tenantSlug)
   const now = deps.now()
-  return deps.requests.removePersonalData(config.tenantId, now - config.retentionDays * DAY, now)
+  // While a payment is open the customer must stay reachable.
+  const keep = await deps.payment.owing(config.tenantId)
+  const result = await deps.requests.removePersonalData(
+    config.tenantId,
+    now - config.retentionDays * DAY,
+    now,
+    keep,
+  )
+  await deps.payment.forget(config.tenantId, result.requestIds)
+  return { appointments: result.appointments, anonymized: result.anonymized }
 }
 
 /** How many alternatives the operator may propose at once (Pflichtenheft, section 6). */
@@ -542,16 +568,19 @@ export async function cancelRequest(
     at: now,
     cancellation: { by: input.by, fee },
     proposals: [],
-    // Nothing is owed any more, unless the customer cancelled too late. An amount that was
-    // already paid stays «paid»: it has to be refunded by the operator.
-    ...(!fee && request.paymentStatus === 'open' ? { paymentStatus: 'not_applicable' } : {}),
     ...(input.message ? { note: input.message } : {}),
     notify:
       input.by === 'customer'
         ? ['request_cancelled_customer', 'request_cancelled_operator']
         : ['request_cancelled_customer'],
   })
-  if (result.ok) return result.request
+  if (result.ok) {
+    // Nothing is owed any more, unless the customer cancelled too late. What was already paid
+    // stays with the payment part as paid: the operator has to refund it.
+    const payment = paymentContext(deps, config, result.request)
+    if (payment && !fee) await deps.payment.waived(payment)
+    return result.request
+  }
   if (result.reason === 'not_found') throw new RequestError('not_found', 'Unknown request')
   throw new RequestError('not_open', 'The request has been processed in the meantime')
 }
@@ -569,39 +598,23 @@ export async function loadProposals(
   })
 }
 
-/** Countries offered for the address on the invoice. */
-export const BILLING_COUNTRIES = ['CH', 'LI', 'DE', 'AT', 'FR', 'IT'] as const
-
 /**
- * Whether the customer can get an invoice for this request: an appointment paid directly to the
- * operator (also a late cancellation that stays due), personal data that has not been removed
- * yet, and a payment method that issues invoices.
+ * Whether the customer can get an invoice for this request: personal data that has not been
+ * removed yet, and a payment part that issues invoices for it.
  */
 export async function invoiceAvailable(
   deps: Pick<RequestsServiceDeps, 'payment' | 'now'>,
   request: RequestRecord,
   config: TenantConfig,
 ): Promise<boolean> {
-  const billed =
-    request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
-  const offer = config.offers.find((o) => o.id === request.offerId)
-  const location = config.locations.find((l) => l.id === request.locationId)
-  if (
-    !billed ||
-    request.paymentStatus === 'not_applicable' ||
-    request.personalDataRemovedAt !== null ||
-    request.customerEmail === null ||
-    !offer ||
-    !location
-  ) {
-    return false
-  }
-  return deps.payment.canInvoice({ config, request, offer, location, now: deps.now() })
+  if (request.personalDataRemovedAt !== null || request.customerEmail === null) return false
+  const payment = paymentContext(deps, config, request)
+  return payment ? deps.payment.canInvoice(payment) : false
 }
 
 /**
  * The customer asks for an invoice showing their address (e.g. for the health insurance): the
- * address is stored with the request and the invoice is e-mailed again. Asked for only after the
+ * payment part stores the address and the invoice is e-mailed again. Asked for only after the
  * confirmation and only from those who want it (decision of 2026-12-07).
  */
 export async function requestInvoice(
@@ -609,34 +622,15 @@ export async function requestInvoice(
   input: { tenantSlug: string; requestId: string; address: BillingAddress },
 ): Promise<RequestRecord> {
   const config = await loadConfig(deps, input.tenantSlug)
-  const address = {
-    street: input.address.street.trim(),
-    postalCode: input.address.postalCode.trim(),
-    city: input.address.city.trim(),
-    country: input.address.country.trim().toUpperCase(),
-  }
-  // Lengths as the QR-bill allows them.
-  const valid =
-    address.street.length >= 1 &&
-    address.street.length <= 70 &&
-    address.postalCode.length >= 1 &&
-    address.postalCode.length <= 16 &&
-    address.city.length >= 1 &&
-    address.city.length <= 35 &&
-    (BILLING_COUNTRIES as readonly string[]).includes(address.country)
-  if (!valid) throw new RequestError('invalid_address', 'Incomplete address')
   const request = await deps.requests.findRequest(config.tenantId, input.requestId)
   if (!request) throw new RequestError('not_found', 'Request not found')
-  if (!(await invoiceAvailable(deps, request, config))) {
+  const payment = paymentContext(deps, config, request)
+  if (!payment || !(await invoiceAvailable(deps, request, config))) {
     throw new RequestError('not_open', 'No invoice available for this request')
   }
-  const stored = await deps.requests.setBillingAddress(
-    config.tenantId,
-    request.id,
-    address,
-    deps.now(),
-    ['invoice_customer'],
-  )
-  if (!stored) throw new RequestError('not_open', 'No invoice available for this request')
-  return stored
+  const stored = await deps.payment.setBillingAddress(payment, input.address)
+  if (stored === 'invalid') throw new RequestError('invalid_address', 'Incomplete address')
+  if (stored !== 'ok') throw new RequestError('not_open', 'No invoice available for this request')
+  await deps.requests.queueMail(config.tenantId, request.id, ['invoice_customer'], deps.now())
+  return request
 }

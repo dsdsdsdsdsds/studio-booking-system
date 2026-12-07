@@ -46,7 +46,7 @@ function setup(overrides: Partial<AdminSettings> = {}) {
     config: tenantConfig(),
     feeds: { ...defaultFeeds(), 'feed-mojo-2': { ...fresh(), ok: false } },
     // As in production: the QR-bill takes its payee from the settings the pages write.
-    payment: new QrBillPayment((tenantId) => admin.getSettings(tenantId).then(payeeFromSettings)),
+    method: new QrBillPayment((tenantId) => admin.getSettings(tenantId).then(payeeFromSettings)),
   })
   const mailer = new InMemoryMailer()
   const app = createApp({

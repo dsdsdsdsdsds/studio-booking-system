@@ -1,3 +1,4 @@
+import type { PaymentState } from '../payment/payments'
 import { DAY, HOUR, toZonedParts } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import { Hono } from 'hono'
@@ -52,7 +53,6 @@ interface PageTexts {
     | 'studio'
     | 'price'
     | 'payment'
-    | 'billingAddress'
     | 'name'
     | 'email'
     | 'phone'
@@ -65,7 +65,7 @@ interface PageTexts {
     string
   >
   minutes: string
-  payment: Record<'paid' | 'open' | 'not_applicable', string>
+  payment: Record<Exclude<PaymentState, 'none'>, string>
   languages: Record<Locale, string>
   assistant: string
   bookStudio: string
@@ -133,7 +133,6 @@ const TEXTS: Record<Locale, PageTexts> = {
       studio: 'Studio',
       price: 'Price',
       payment: 'Payment',
-      billingAddress: 'Billing address',
       name: 'Name',
       email: 'E-mail',
       phone: 'Phone',
@@ -145,7 +144,7 @@ const TEXTS: Record<Locale, PageTexts> = {
       answerBy: 'Answer by',
     },
     minutes: 'min',
-    payment: { paid: 'paid', open: 'open', not_applicable: 'through the studio' },
+    payment: { paid: 'paid', open: 'open', via_studio: 'through the studio' },
     languages: { en: 'English', de: 'German' },
     assistant: 'an AI assistant on behalf of the customer (self-declared)',
     bookStudio: 'Book the studio',
@@ -214,7 +213,6 @@ const TEXTS: Record<Locale, PageTexts> = {
       studio: 'Studio',
       price: 'Preis',
       payment: 'Zahlung',
-      billingAddress: 'Rechnungsadresse',
       name: 'Name',
       email: 'E-Mail',
       phone: 'Telefon',
@@ -226,7 +224,7 @@ const TEXTS: Record<Locale, PageTexts> = {
       answerBy: 'Antwortfrist',
     },
     minutes: 'Min.',
-    payment: { paid: 'bezahlt', open: 'offen', not_applicable: 'über das Studio' },
+    payment: { paid: 'bezahlt', open: 'offen', via_studio: 'über das Studio' },
     languages: { en: 'Englisch', de: 'Deutsch' },
     assistant: 'einem KI-Assistenten im Auftrag des Kunden (eigene Angabe)',
     bookStudio: 'Studio buchen',
@@ -282,10 +280,11 @@ function managePage(
     (request.expiresAt === null || request.expiresAt > now)
   const owed =
     request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
-  const awaitingPayment = owed && request.paymentStatus === 'open'
+  const paymentState = context.paymentState
+  const awaitingPayment = owed && paymentState === 'open'
   const cancellable = request.status === 'confirmed' && request.startsAt > now
   const refundDue =
-    request.status === 'cancelled' && !request.cancellationFee && request.paymentStatus === 'paid'
+    request.status === 'cancelled' && !request.cancellationFee && paymentState === 'paid'
   const base = context.manageUrl.slice(context.manageUrl.indexOf('/a/'))
   const cancelForm = html`<form method="post">
     <input type="hidden" name="action" value="cancel" />
@@ -325,14 +324,8 @@ function managePage(
         ${row(t.labels.location, location.name)}
         ${row(t.labels.studio, studio ? `${studio.name}${room ? `, ${room.name}` : ''}` : null)}
         ${row(t.labels.price, formatMoney(request.amountRappen, request.currency))}
-        ${row(t.labels.payment, owed ? t.payment[request.paymentStatus] : null)}
+        ${row(t.labels.payment, paymentState === 'none' ? null : t.payment[paymentState])}
         ${paymentDetails.map(([label, value]) => row(label, value))}
-        ${row(
-          t.labels.billingAddress,
-          request.billingAddress
-            ? `${request.billingAddress.street}, ${request.billingAddress.postalCode} ${request.billingAddress.city}, ${request.billingAddress.country}`
-            : null,
-        )}
         ${row(t.labels.cancelledBy, request.cancelledBy ? t.cancelledBy[request.cancelledBy] : null)}
         ${row(t.labels.name, request.customerName)} ${row(t.labels.email, request.customerEmail)}
         ${row(t.labels.phone, request.customerPhone)} ${row(t.labels.message, request.message)}
@@ -592,16 +585,11 @@ export function actionsRoute(options: ActionsRouteOptions) {
           ? html`<p class="notice error">${failed}</p>`
           : ''
       const { request, config, offer, location } = context
-      const owed =
-        request.status === 'confirmed' ||
-        (request.status === 'cancelled' && request.cancellationFee)
-      const paymentDetails =
-        owed && request.paymentStatus !== 'not_applicable'
-          ? await options.payment.operatorDetails(
-              { config, request, offer, location, now: options.now() },
-              config.operatorLocale,
-            )
-          : []
+      // What helps to match the payment (e.g. a reference) comes from the payment part.
+      const paymentDetails = await options.payment.operatorDetails(
+        { config, request, offer, location, now: options.now() },
+        config.operatorLocale,
+      )
       return respond(
         c,
         managePage(context, options.now(), c.req.query('do'), notice, paymentDetails),

@@ -75,7 +75,7 @@ describe('operator pages behind the signed link', () => {
   })
 
   it('confirms on the button and then offers «paid»', async () => {
-    const { get, post, path, requests, kicks } = await setup()
+    const { get, post, path, requests, kicks, claim } = await setup()
     const response = await post({ action: 'confirm' })
     expect(response.status).toBe(303)
     expect(response.headers.get('location')).toBe(`${path}?done=confirmed`)
@@ -89,7 +89,7 @@ describe('operator pages behind the signed link', () => {
     expect(page).not.toContain('value="confirm"')
 
     expect((await post({ action: 'paid' })).headers.get('location')).toBe(`${path}?done=paid`)
-    expect(requests.requests[0]?.paymentStatus).toBe('paid')
+    expect(claim()?.status).toBe('paid')
     expect(await (await get()).text()).not.toContain('Als bezahlt markieren')
   })
 

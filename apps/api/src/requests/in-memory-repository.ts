@@ -13,7 +13,6 @@ import type {
   RequestsRepository,
   RetentionResult,
   StatusChange,
-  BillingAddress,
 } from './repository'
 
 export interface RequestEventRecord {
@@ -154,7 +153,6 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
       personalDataRemovedAt: null,
       cancelledBy: null,
       cancellationFee: false,
-      billingAddress: null,
     }
     this.lastChange.set(stored.id, request.createdAt)
     this.requests.push(stored)
@@ -199,7 +197,6 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
       request.cancelledBy = change.cancellation.by
       request.cancellationFee = change.cancellation.fee
     }
-    if (change.paymentStatus) request.paymentStatus = change.paymentStatus
     this.lastChange.set(id, change.at)
     this.enqueue(request, change.notify, change.at)
     this.events.push({
@@ -271,50 +268,28 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
     return due.map((r) => ({ ...r }))
   }
 
-  async markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null> {
+  async queueMail(tenantId: string, id: string, kinds: MailKind[], at: EpochMs): Promise<boolean> {
     const request = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
-    const owes =
-      request?.status === 'confirmed' ||
-      (request?.status === 'cancelled' && request.cancellationFee)
-    if (!request || !owes || request.paymentStatus !== 'open') return null
-    request.paymentStatus = 'paid'
-    this.lastChange.set(id, at)
-    return { ...request }
-  }
-
-  async setBillingAddress(
-    tenantId: string,
-    id: string,
-    address: BillingAddress,
-    at: EpochMs,
-    notify?: MailKind[],
-  ): Promise<RequestRecord | null> {
-    const request = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
-    const billed =
-      request?.status === 'confirmed' ||
-      (request?.status === 'cancelled' && request.cancellationFee)
-    if (!request || !billed || request.paymentStatus === 'not_applicable') return null
-    if (request.personalDataRemovedAt !== null) return null
-    request.billingAddress = { ...address }
-    this.enqueue(request, notify, at)
-    return { ...request }
+    if (!request) return false
+    this.enqueue(request, kinds, at)
+    return true
   }
 
   async removePersonalData(
     tenantId: string,
     cutoff: EpochMs,
     now: EpochMs,
+    keep: readonly string[],
   ): Promise<RetentionResult> {
-    const result: RetentionResult = { appointments: 0, anonymized: 0 }
+    const result: RetentionResult = { appointments: 0, anonymized: 0, requestIds: [] }
     for (const request of this.requests) {
       if (request.tenantId !== tenantId || request.personalDataRemovedAt !== null) continue
+      if (keep.includes(request.id)) continue
       if (request.status === 'confirmed') {
-        if (request.endsAt > cutoff || request.paymentStatus === 'open') continue
+        if (request.endsAt > cutoff) continue
         result.appointments++
       } else if (['declined', 'expired', 'cancelled'].includes(request.status)) {
         if ((this.lastChange.get(request.id) ?? request.createdAt) > cutoff) continue
-        // A late cancellation that is still owed keeps the contact data until it is paid.
-        if (request.cancellationFee && request.paymentStatus === 'open') continue
         this.proposals.delete(request.id)
         request.customerName = null
         for (const event of this.events) {
@@ -327,8 +302,8 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
       request.customerEmail = null
       request.customerPhone = null
       request.message = null
-      request.billingAddress = null
       request.personalDataRemovedAt = now
+      result.requestIds.push(request.id)
     }
     return result
   }

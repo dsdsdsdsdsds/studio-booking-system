@@ -308,11 +308,20 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       (`payment/method.ts`); die QR-Rechnung ist eine Umsetzung dahinter und wird an einer
       einzigen Stelle gewählt. Eine Lint-Regel verhindert, dass der Buchungsteil wieder direkt
       auf die QR-Rechnung zugreift; Tests fahren ihn mit einer zweiten, erfundenen Methode.
-    - **Beim Buchungsteil bleiben bewusst:** der Betrag der Anfrage, ob das Studio oder die
-      Betreiberin kassiert, der Status offen/bezahlt und die Rechnungsadresse des Kunden.
-    - **Noch nicht getrennt:** Die Angaben zum Zahlungsempfänger und zur MWST stehen in den
-      allgemeinen Einstellungen (Tabelle und Seite). Bei einer anderen Bezahllösung wäre dieser
-      Abschnitt der Einstellungen zu ersetzen, nicht der Buchungsteil.
+    - **Nachgezogen nach Einwand der Betreiberin («das sind doch alles Angaben der
+      Bezahlung»):** Auch die Daten sind getrennt. Der Bezahlteil führt selbst, was offen und was
+      bezahlt ist, und die Rechnungsadresse (Tabelle `payments`); die Anfrage trägt nichts mehr
+      davon. Der Buchungsteil meldet nur «Termin bestätigt» bzw. «abgesagt, nichts geschuldet»
+      und fragt «ist noch etwas offen?» (Löschfristen) und «wurde bezahlt?» (Hinweis auf
+      Rückerstattung).
+    - **Beim Buchungsteil bleiben:** der vereinbarte Preis der Anfrage und die Stornoregel
+      (wann ein abgesagter Termin geschuldet bleibt).
+    - **Noch am alten Ort gespeichert** (der Buchungsteil liest sie nicht mehr): Konto und MWST
+      in den allgemeinen Einstellungen, «wer kassiert» beim Studio. Bei einer anderen
+      Bezahllösung wären diese Abschnitte der Einstellungen zu ersetzen, nicht der Buchungsteil.
+      Ob sie auch in eine eigene Ablage des Bezahlteils wandern sollen, ist offen.
+    - Kleine Verhaltensänderung: Die Löschfrist einer zu spät abgesagten Anfrage zählt ab der
+      Absage, auch wenn erst viel später bezahlt wird (vorher: ab der Zahlung).
     - **Preise an zwei Orten:** Angebote und Preise stehen auch auf der Webseite und werden dort
       von Hand gepflegt (Antwort der Betreiberin). Massgeblich für Anfrage und Rechnung ist der
       Preis im Buchungssystem; weichen die beiden ab, sieht der Kunde zwei Preise. Die Webseite

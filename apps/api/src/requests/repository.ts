@@ -18,18 +18,6 @@ export type MailKind =
   | 'invoice_customer'
   | 'request_expiring_operator'
 
-export type PaymentStatus = 'not_applicable' | 'open' | 'paid'
-
-/** Address the customer wants on the invoice. */
-export interface BillingAddress {
-  /** Street and building number in one line. */
-  street: string
-  postalCode: string
-  city: string
-  /** Two-letter country code. */
-  country: string
-}
-
 /** A stored request. Contact data belongs to the request; there is no customer base. */
 export interface RequestRecord {
   id: string
@@ -46,8 +34,6 @@ export interface RequestRecord {
   customerEmail: string | null
   customerPhone: string | null
   message: string | null
-  /** Only if the customer asked for an invoice with their address; removed with the contact data. */
-  billingAddress: BillingAddress | null
   /** Language the customer used; their e-mails are written in it. */
   locale: Locale
   /** Who sent the request, as declared by the sender (not verifiable). */
@@ -61,7 +47,6 @@ export interface RequestRecord {
   expiresAt: EpochMs | null
   amountRappen: number
   currency: string
-  paymentStatus: PaymentStatus
   /** Who cancelled the request; `null` unless it is cancelled. */
   cancelledBy: 'customer' | 'operator' | null
   /** The customer cancelled too late: the full amount stays due. */
@@ -91,7 +76,6 @@ export type NewRequest = Omit<
   | 'customerEmail'
   | 'customerPhone'
   | 'personalDataRemovedAt'
-  | 'billingAddress'
   | 'cancelledBy'
   | 'cancellationFee'
 > & { customerName: string; customerEmail: string; customerPhone: string }
@@ -101,6 +85,8 @@ export interface RetentionResult {
   appointments: number
   /** Requests that never became an appointment, now without any personal data. */
   anonymized: number
+  /** All requests processed in this run, so that other parts can drop what they keep for them. */
+  requestIds: string[]
 }
 
 /**
@@ -132,7 +118,6 @@ export interface StatusChange {
   /** Replaces the proposed alternatives (`[]` removes them). */
   proposals?: RequestSlot[]
   cancellation?: { by: 'customer' | 'operator'; fee: boolean }
-  paymentStatus?: PaymentStatus
 }
 
 export type ChangeStatusResult =
@@ -177,32 +162,24 @@ export interface RequestsRepository {
     tenantId: string,
     id: string,
   ): Promise<{ fromStatus: RequestStatus | null; note: string | null } | null>
-  /**
-   * Marks as paid (only from `open`): a confirmed appointment, or one the customer cancelled
-   * too late so that the amount stayed due.
-   */
-  markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null>
-  /**
-   * Stores the address for the invoice of an appointment that is (or was) to be paid directly,
-   * as long as its personal data has not been removed; `null` otherwise.
-   */
-  setBillingAddress(
-    tenantId: string,
-    id: string,
-    address: BillingAddress,
-    at: EpochMs,
-    notify?: MailKind[],
-  ): Promise<RequestRecord | null>
+  /** Queues e-mails for a request without changing it; `false` if it does not exist. */
+  queueMail(tenantId: string, id: string, kinds: MailKind[], at: EpochMs): Promise<boolean>
   /**
    * Removes personal data that is no longer needed (decision of 2026-12-07):
-   * - confirmed appointments that ended before `cutoff` and are not awaiting payment keep only
-   *   the name: e-mail, phone, message and billing address are removed;
+   * - confirmed appointments that ended before `cutoff` keep only the name: e-mail, phone and
+   *   message are removed;
    * - declined, expired and cancelled requests last changed before `cutoff` lose all personal
-   *   data, including notes in the status log – except late cancellations still awaiting payment.
-   * Proposed alternatives of such requests are removed as well.
-   * Every request is processed once.
+   *   data, including notes in the status log.
+   * Requests listed in `keep` are left alone (the payment part still needs to reach the
+   * customer: an open payment). Proposed alternatives of anonymised requests are removed as
+   * well. Every request is processed once.
    */
-  removePersonalData(tenantId: string, cutoff: EpochMs, now: EpochMs): Promise<RetentionResult>
+  removePersonalData(
+    tenantId: string,
+    cutoff: EpochMs,
+    now: EpochMs,
+    keep: readonly string[],
+  ): Promise<RetentionResult>
 }
 
 /** How a request occupies the trainer, if at all. */

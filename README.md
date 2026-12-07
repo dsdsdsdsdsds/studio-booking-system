@@ -179,11 +179,13 @@ vorher (`settings.free_cancellation_hours`), danach bleibt der Betrag geschuldet
 
 ### Bezahlung: getrennt vom Buchungsteil
 
-Der Buchungsteil spricht nur mit der Schnittstelle `PaymentMethod`
-(`apps/api/src/payment/method.ts`). Welche Bezahllösung dahinter steht, wird an einer Stelle
-gewählt (`apps/api/src/index.ts`); heute ist es die QR-Rechnung. Eine andere Lösung (z. B. ein
-Zahlungslink) ist eine weitere Umsetzung dieser Schnittstelle, ohne Änderung an Anfragen,
-E-Mails und Seiten.
+Der Buchungsteil spricht nur mit der Schnittstelle `Payments`
+(`apps/api/src/payment/payments.ts`): Er meldet «Termin bestätigt» und «abgesagt» und fragt, was
+in die Zusage gehört und ob noch etwas offen ist. Der Bezahlteil führt selbst, was geschuldet und
+bezahlt ist (Tabelle `payments`), getrennt von den Anfragen. Welche Bezahllösung dahinter steht
+(`PaymentMethod`), wird an einer Stelle gewählt (`apps/api/src/index.ts`); heute ist es die
+QR-Rechnung. Eine andere Lösung (z. B. ein Zahlungslink) ist eine weitere Umsetzung, ohne
+Änderung an Anfragen, E-Mails und Seiten.
 
 ### QR-Rechnung in der Zusage
 

@@ -1,7 +1,9 @@
 import type { PayeeConfig } from '../src/payment/qr-bill'
 import { QrBillPayment } from '../src/payment/qr-bill-method'
-import { noPayment } from '../src/payment/method'
+import { InMemoryPaymentLedger } from '../src/payment/ledger'
+import { noMethod } from '../src/payment/method'
 import type { PaymentMethod } from '../src/payment/method'
+import { createPayments } from '../src/payment/payments'
 import type { EpochMs, FeedSnapshot } from '@studio-booking/core'
 import { InMemoryCalendarProvider } from '../src/calendar/in-memory'
 import type { MailDeps } from '../src/mail/delivery'
@@ -25,7 +27,8 @@ export function requestDeps(
   options: {
     config?: TenantConfig
     feeds?: Record<string, FeedSnapshot>
-    payment?: PaymentMethod
+    /** The way of paying behind the payment part; none by default. */
+    method?: PaymentMethod
     /** Shortcut: pay by QR-bill to this payee. */
     payee?: PayeeConfig | null
   } = {},
@@ -34,15 +37,21 @@ export function requestDeps(
   const clock = { now: NOW as EpochMs }
   const requests = new InMemoryRequestsRepository()
   let counter = 0
+  // The payment part with its own storage, as in production but in memory.
+  const ledger = new InMemoryPaymentLedger()
+  const payment = createPayments({
+    ledger,
+    method:
+      options.method ??
+      (options.payee ? new QrBillPayment(async () => options.payee ?? null) : noMethod),
+  })
   const deps: RequestsServiceDeps = {
     repository: new InMemorySlotsRepository({ default: config }, {}, requests),
     calendar: new InMemoryCalendarProvider(options.feeds ?? defaultFeeds()),
     now: () => clock.now,
     requests,
     generateReference: () => `A-TEST${++counter}`,
-    payment:
-      options.payment ??
-      (options.payee ? new QrBillPayment(async () => options.payee ?? null) : noPayment),
+    payment,
   }
   const mailer = new InMemoryMailer()
   const mailDeps: MailDeps = {
@@ -52,7 +61,9 @@ export function requestDeps(
     mail: MAIL_SETTINGS,
     linkSecret: LINK_SECRET,
   }
-  return { deps, requests, clock, config, mailer, mailDeps }
+  /** What the payment part has on record for a request: `open`, `paid` or nothing. */
+  const claim = (requestId = 'request-1') => ledger.claims.get(`${config.tenantId}:${requestId}`)
+  return { deps, requests, clock, config, mailer, mailDeps, ledger, claim }
 }
 
 /** Open requests hold their slot (optional rule). */

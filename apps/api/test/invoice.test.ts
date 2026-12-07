@@ -53,7 +53,8 @@ async function confirmedRequest(setup: Setup = billing()) {
     const mail = (await mailContext(context.mailDeps, setup.config, 'request-1'))!
     const { config, request, offer, location } = mail
     const now = context.clock.now
-    return qrBillDocument(setup.payee!, { config, request, offer, location, now })?.document
+    const claim = context.claim()!
+    return qrBillDocument(setup.payee!, { config, request, offer, location, now, claim })?.document
   }
   return { ...context, document }
 }
@@ -66,9 +67,10 @@ const code = (promise: Promise<unknown>) =>
 
 describe('invoice with the address of the customer', () => {
   it('stores the address and e-mails the invoice again', async () => {
-    const { deps, mailDeps, mailer, requests, document } = await confirmedRequest()
+    const { deps, mailDeps, mailer, claim, document } = await confirmedRequest()
     await requestInvoice(deps, { ...input, address: { ...address, street: '  Seeweg 3 ' } })
-    expect(requests.requests[0]?.billingAddress).toEqual(address)
+    // Kept by the payment part, not with the request.
+    expect(claim()?.billingAddress).toEqual(address)
 
     await deliverMail(mailDeps, 'default')
     expect(mailer.sent).toHaveLength(1)
@@ -147,9 +149,9 @@ describe('invoice with the address of the customer', () => {
     ['a town that is too long', { ...address, city: 'x'.repeat(36) }],
     ['a country that is not offered', { ...address, country: 'US' }],
   ])('refuses %s', async (_case, invalid) => {
-    const { deps, requests } = await confirmedRequest()
+    const { deps, requests, claim } = await confirmedRequest()
     expect(await code(requestInvoice(deps, { ...input, address: invalid }))).toBe('invalid_address')
-    expect(requests.requests[0]?.billingAddress).toBeNull()
+    expect(claim()?.billingAddress).toBeNull()
     expect(requests.outbox.filter((m) => m.kind === 'invoice_customer')).toHaveLength(0)
   })
 
@@ -174,16 +176,14 @@ describe('invoice with the address of the customer', () => {
   })
 
   it('removes the address together with the contact data', async () => {
-    const { deps, clock, requests } = await confirmedRequest()
+    const { deps, clock, requests, claim } = await confirmedRequest()
     await requestInvoice(deps, { ...input, address })
     await markRequestPaid(deps, input)
     clock.now = NOW + 70 * DAY
     await applyRetention(deps, 'default')
-    expect(requests.requests[0]).toMatchObject({
-      customerName: 'Anna Muster',
-      customerEmail: null,
-      billingAddress: null,
-    })
+    expect(requests.requests[0]).toMatchObject({ customerName: 'Anna Muster', customerEmail: null })
+    // The payment part forgets the address, but not that it was paid.
+    expect(claim()).toEqual({ status: 'paid', billingAddress: null })
     // Afterwards there is nobody to send an invoice to.
     expect(await code(requestInvoice(deps, { ...input, address }))).toBe('not_open')
   })
@@ -223,7 +223,7 @@ describe('invoice form on the customer page', () => {
   })
 
   it('stores the address on the button, sends the invoice and shows it to the operator', async () => {
-    const { post, page, path, operatorPath, requests, kicks } = await setup()
+    const { post, page, path, operatorPath, requests, kicks, claim } = await setup()
     const before = kicks()
     const response = await post({
       action: 'invoice',
@@ -235,7 +235,7 @@ describe('invoice form on the customer page', () => {
     expect(response.status).toBe(303)
     expect(response.headers.get('location')).toBe(`${path}?done=invoice`)
     expect(kicks()).toBe(before + 1)
-    expect(requests.requests[0]?.billingAddress?.street).toBe('Seeweg 3 <b>')
+    expect(claim()?.billingAddress?.street).toBe('Seeweg 3 <b>')
     expect(requests.outbox.filter((m) => m.kind === 'invoice_customer')).toHaveLength(1)
 
     const shown = await page(`${path}?done=invoice`)
@@ -247,10 +247,10 @@ describe('invoice form on the customer page', () => {
   })
 
   it('asks again when the address is incomplete', async () => {
-    const { post, page, path, requests } = await setup()
+    const { post, page, path, claim } = await setup()
     const response = await post({ action: 'invoice', street: '', postalCode: '6300', city: 'Zug' })
     expect(response.headers.get('location')).toBe(`${path}?failed=invalid_address`)
-    expect(requests.requests[0]?.billingAddress).toBeNull()
+    expect(claim()?.billingAddress).toBeNull()
     expect(await page(`${path}?failed=invalid_address`)).toContain(
       'Bitte fülle Strasse, PLZ und Ort aus.',
     )

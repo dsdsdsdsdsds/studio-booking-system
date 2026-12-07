@@ -86,27 +86,32 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     `Mailer` (nicht über die Outbox): `checkCalendarHealth` (liest alle Kalender, meldet nicht
     lesbare einmal je Ausfall; Merker `calendar_sources.failure_notified_at`), `alertGivenUpMail`
     (aus `DeliveryResult.givenUp`), `alertMissingBill`. Texte in `templates.ts` (`alerts`).
-  - `src/payment/` – **Bezahlung, vom Buchungsteil getrennt** (Entscheid 2026-12-07). Der
-    Buchungsteil (`requests/`, `mail/`, `slots/`, `alerts/`, Seiten `actions`/`customer`) kennt
-    nur die Schnittstelle `PaymentMethod` in `method.ts`: `instructions` (Satz und Anhänge für
-    die Zusage; `null` = nicht eingerichtet, Exception = eingerichtet, aber gescheitert),
-    `operatorDetails` (Zeilen für die Seite der Betreiberin), `canInvoice` / `invoice` (Rechnung
-    mit Adresse des Kunden), `ready`; `noPayment` = keine Bezahlung eingerichtet. **ESLint
-    verbietet dem Buchungsteil Importe aus `payment/qr-bill*`, `swissqrbill` und `pdfkit`.**
-    Beim Buchungsteil bleiben: Betrag der Anfrage, Zahlungsweg des Studios, Zahlungsstatus
-    (`markRequestPaid` – auch für eine künftige Methode, die Zahlungen selbst erfährt) und die
-    vom Kunden eingetragene Rechnungsadresse (`requests.billing_*`).
-    - `qr-bill-method.ts` – `QrBillPayment`: heutige Umsetzung (Pflichtenheft 11.2) samt eigenen
-      Texten (`TEXTS`); Empfänger über `payeeFromSettings` aus `settings.payee_*`, MWST aus
-      `settings.vat_number`/`vat_rate_basis_points` (810 = 8.1 %, Preise inklusive). Rechnung
-      sofort fällig; bezahlt ⇒ ohne Zahlteil.
-    - `qr-bill.ts` – Technik dahinter mit **swissqrbill** und pdfkit: `paymentReference` (`RF…`
-      bei normaler IBAN, 27 Ziffern bei QR-IBAN), `qrBillData`, `renderQrBill`, `includedVat`.
-    - Gewählt wird die Methode an **einer** Stelle, in `index.ts`. `deliverMail` fragt sie direkt
-      vor dem Versand (`withPayment`); scheitert sie, geht die Zusage trotzdem hinaus
-      (`onPaymentFailure` ⇒ Meldung an die Betreiberin). Noch QR-spezifisch ausserhalb von
-      `payment/`: die Spalten `settings.payee_*`/`vat_*` und der Abschnitt «Bezahlung» der
-      Einstellungsseite (`admin/forms.ts`, `routes/admin.ts`).
+  - `src/payment/` – **Bezahlung, vom Buchungsteil getrennt** (Entscheide 2026-12-07): eigene
+    Schnittstelle, eigene Daten. Der Buchungsteil (`requests/`, `mail/`, `slots/`, `alerts/`,
+    Seiten `actions`/`customer`) kennt nur die Tür `Payments` in `payments.ts`:
+    - Er **meldet** `due` (Termin bestätigt ⇒ Betrag geschuldet) und `waived` (abgesagt, nichts
+      geschuldet) und **fragt** `state` (`none` / `via_studio` / `open` / `paid`), `owing` (wessen
+      Kontaktdaten wegen offener Zahlung bleiben müssen), `instructions` (Satz und Anhänge der
+      Zusage), `operatorDetails`, `canInvoice` / `invoice`, `billingAddress` /
+      `setBillingAddress`, `markPaid`, `forget` (Aufbewahrung), `ready`.
+    - Beim Buchungsteil bleiben nur der vereinbarte Preis (`requests.amount_rappen`) und seine
+      Stornoregel (`cancellation_fee`). **`RequestRecord` trägt nichts mehr über die Bezahlung.**
+    - `ledger.ts` – `PaymentLedger`: Ablage der Forderungen (offen/bezahlt, Rechnungsadresse),
+      Tabelle `payments` (Postgres: `db/payment-ledger.ts`). Eine Forderung gibt es nur, wenn der
+      Kunde der Betreiberin zahlt; kassiert das Studio (`studios.payment_route`), gibt es keine.
+      Bezahltes bleibt bezahlt, auch nach einer Absage (Rückerstattung von Hand).
+    - `method.ts` – `PaymentMethod`: die Art zu bezahlen, nur von `payments.ts` angesprochen.
+      `qr-bill-method.ts` (`QrBillPayment`, eigene `TEXTS`, Empfänger via `payeeFromSettings`,
+      MWST inklusive, sofort fällig, bezahlt ⇒ ohne Zahlteil) und `qr-bill.ts` (**swissqrbill**,
+      pdfkit: `paymentReference`, `qrBillData`, `renderQrBill`, `includedVat`).
+    - **ESLint verbietet dem Buchungsteil** Importe aus `payment/qr-bill*`, `payment/ledger*`,
+      `db/payment-ledger*`, `swissqrbill`, `pdfkit`. Zusammengesteckt wird an **einer** Stelle,
+      in `index.ts` (`createPayments({ ledger, method })`).
+    - Scheitert die Bezahlung beim Versand der Zusage, geht diese trotzdem hinaus
+      (`onPaymentFailure` ⇒ Meldung an die Betreiberin).
+    - Noch nicht verschoben (nur Ablageort, der Buchungsteil liest sie nicht): Konto und MWST in
+      `settings.payee_*`/`vat_*` samt Abschnitt «Bezahlung» der Einstellungsseite, und
+      `studios.payment_route` im Formular des Studios.
   - `src/i18n/locale.ts` – `Locale` (`en` | `de`), `resolveLocale` (`de-CH` → `de`, unbekannt →
     `en`), `localized` für übersetzbare Daten (`offers.name_i18n`,
     `studios.area_description_i18n`; Basistext ist Rückfall). Die Anfrage speichert die Sprache
@@ -184,8 +189,9 @@ Postgres mit Drizzle. **Jede Tabelle hat `tenant_id`**, jede Abfrage filtert dan
 Mandant, `TENANT_SLUG`). Tabellen: `tenants`, `settings` (Verfügbarkeitsregeln, eine Zeile je
 Mandant), `locations`, `studios` (Öffnungszeiten als JSON), `rooms`, `offers`,
 `calendar_sources` (Rolle `room` / `own_availability` / `own_blocked`, Typ `google` / `ical`,
-Semantik `busy` / `free`), `requests` (inkl. Zahlungsfelder), `request_proposals`
-(vorgeschlagene Alternativen), `request_events` (Statusprotokoll), `mail_outbox` (zu versendende E-Mails, ohne Personendaten).
+Semantik `busy` / `free`), `requests` (mit vereinbartem Preis, ohne Zahlungsstatus), `request_proposals`
+(vorgeschlagene Alternativen), `request_events` (Statusprotokoll), `mail_outbox` (zu versendende E-Mails, ohne Personendaten), `payments` (Forderungen des
+Bezahlteils: offen/bezahlt, Rechnungsadresse – gehört nicht zum Buchungsteil).
 
 Statusmodell der Anfrage (Code ↔ Pflichtenheft): `requested` angefragt, `confirmed` bestätigt,
 `declined` abgelehnt, `alternative_proposed` Alternative vorgeschlagen, `expired` abgelaufen
@@ -217,8 +223,9 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
   Kein sichtbarer Text steht fest im Code ausserhalb der Wörterbücher: Formular
   `packages/widget/src/messages.ts`, E-Mails `apps/api/src/mail/templates.ts` (`TEXTS`), Seiten der
   Betreiberin `apps/api/src/routes/actions.ts`, des Kunden `routes/customer.ts`, der
-  Einstellungen `routes/admin.ts` und `routes/admin-catalog.ts` sowie der QR-Rechnung
-  `payment/qr-bill-method.ts` (je `TEXTS`). Neue Sprache = Eintrag in diesen sieben
+  Einstellungen `routes/admin.ts` und `routes/admin-catalog.ts` sowie des Bezahlteils
+  `payment/payments.ts` und `payment/qr-bill-method.ts` (je `TEXTS`). Neue Sprache = Eintrag
+  in diesen acht
   plus `LOCALES` (API: `src/i18n/locale.ts`, Enum `locale` im Schema). Deutsch: Du-Form,
   Schweizer Schreibweise («ss» statt «ß»). Jeder neue Text braucht beide Sprachen.
 - Prettier: keine Semikolons, einfache Anführungszeichen, 100 Zeichen. ESLint flat config.
@@ -310,9 +317,17 @@ Kalender.
   Buchungsteil mit einer zweiten, erfundenen Methode (Zahlungslink) und ganz ohne Methode. Ganzer
   Ablauf danach nochmals über HTTP, SMTP und lokales Postgres geprüft (Zusage mit QR-Rechnung,
   Referenz auf der Seite der Betreiberin, Rechnung mit Adresse).
+- Daten der Bezahlung aus den Anfragen herausgelöst: Tabelle `payments` (Migrationen
+  `0014_high_ronan.sql` Tabelle, `0015_copy_payment_claims.sql` **eigene SQL-Migration**, die
+  bestehende Zahlungsstände kopiert, `0016_lethal_mephisto.sql` entfernt `requests.payment_*`
+  und `billing_*`). Gegen die bestehende lokale DB (Stände korrekt übernommen) und eine leere DB
+  angewendet; ganzer Ablauf über HTTP, SMTP und Postgres nochmals geprüft (Zusage mit Rechnung,
+  Rechnung mit Adresse, «bezahlt», Storno mit Rückerstattungshinweis). Kleine Änderung: Wird
+  eine zu spät abgesagte Anfrage erst lange nachher bezahlt, zählt die Löschfrist ab der Absage,
+  nicht mehr ab der Zahlung.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Übersicht der Anfragen (A4).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 391, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 399, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

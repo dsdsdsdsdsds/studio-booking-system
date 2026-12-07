@@ -32,8 +32,9 @@ export default tseslint.config(
     },
   },
   {
-    // The booking part only knows the payment interface (`payment/method.ts`). How customers
-    // pay – today a QR-bill – must be exchangeable without touching these files.
+    // The booking part only knows the door of the payment part (`payment/payments.ts`): neither
+    // how customers pay (today a QR-bill) nor where claims are stored. Both must be exchangeable
+    // without touching these files.
     files: [
       'apps/api/src/requests/**/*.ts',
       'apps/api/src/mail/**/*.ts',
@@ -50,9 +51,16 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ['**/payment/qr-bill*', 'swissqrbill', 'swissqrbill/*', 'pdfkit'],
+              group: [
+                '**/payment/qr-bill*',
+                '**/payment/ledger*',
+                '**/db/payment-ledger*',
+                'swissqrbill',
+                'swissqrbill/*',
+                'pdfkit',
+              ],
               message:
-                'The booking part must not depend on a concrete payment method: use PaymentMethod from payment/method.ts.',
+                'The booking part must not reach into the payment part: talk to it through Payments (payment/payments.ts).',
             },
           ],
         },

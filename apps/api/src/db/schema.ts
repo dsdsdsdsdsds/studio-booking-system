@@ -58,6 +58,8 @@ export const mailKind = pgEnum('mail_kind', [
   'invoice_customer',
   'request_expiring_operator',
 ])
+/** A claim of the payment part: the customer owes the operator, or has paid. */
+export const paymentState = pgEnum('payment_state', ['open', 'paid'])
 /** Languages of form, e-mails and operator pages (see `src/i18n/locale.ts`). */
 export const locale = pgEnum('locale', ['en', 'de'])
 /** Who sent a request, as declared by the sender: a person through the form or an AI assistant. */
@@ -65,8 +67,6 @@ export const submitter = pgEnum('submitter', ['person', 'assistant'])
 /** Who cancelled a request. */
 export const cancelledBy = pgEnum('cancelled_by', ['customer', 'operator'])
 export const mailStatus = pgEnum('mail_status', ['pending', 'sent', 'failed'])
-/** `not_applicable` = paid via the studio, no payment status kept here. */
-export const paymentStatus = pgEnum('payment_status', ['not_applicable', 'open', 'paid'])
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -260,7 +260,7 @@ export const requests = pgTable(
   {
     id: id(),
     tenantId: tenantId(),
-    /** Human-readable request number, also used as payment reference basis. */
+    /** Human-readable request number. */
     reference: text('reference').notNull(),
     locationId: uuid('location_id')
       .notNull()
@@ -281,12 +281,6 @@ export const requests = pgTable(
     locale: locale('locale').notNull().default('en'),
     /** Self-declared and not verifiable; shown to the operator. */
     submittedBy: submitter('submitted_by').notNull().default('person'),
-    // Address for the invoice, entered by the customer after the confirmation if they want one
-    // (decision of 2026-12-07); removed together with the contact data.
-    billingStreet: text('billing_street'),
-    billingPostalCode: text('billing_postal_code'),
-    billingCity: text('billing_city'),
-    billingCountry: text('billing_country'),
     /** Set when the retention run has removed the personal data that is no longer needed. */
     personalDataRemovedAt: timestamp('personal_data_removed_at', { withTimezone: true }),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
@@ -297,11 +291,9 @@ export const requests = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     /** Set when the operator was reminded of the current deadline; reset with a new deadline. */
     expiryReminderSentAt: timestamp('expiry_reminder_sent_at', { withTimezone: true }),
-    // Payment
+    // The agreed price. Whether and how it is paid is kept by the payment part (`payments`).
     amountRappen: integer('amount_rappen').notNull(),
     currency: text('currency').notNull().default('CHF'),
-    paymentReference: text('payment_reference'),
-    paymentStatus: paymentStatus('payment_status').notNull().default('open'),
     /** Set when the request was cancelled. */
     cancelledBy: cancelledBy('cancelled_by'),
     /** The customer cancelled too late: the full amount stays due (Pflichtenheft, 11.3). */
@@ -379,4 +371,31 @@ export const mailOutbox = pgTable(
     sentAt: timestamp('sent_at', { withTimezone: true }),
   },
   (t) => [index('mail_outbox_tenant_status_next_idx').on(t.tenantId, t.status, t.nextAttemptAt)],
+)
+
+/**
+ * The payment part's own storage: one claim per request that the customer pays to the operator
+ * (none while nothing is owed or the studio charges). Kept apart from `requests` on purpose –
+ * the booking part does not read it.
+ */
+export const payments = pgTable(
+  'payments',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    requestId: uuid('request_id')
+      .notNull()
+      .references(() => requests.id, { onDelete: 'cascade' }),
+    status: paymentState('status').notNull().default('open'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    // Address for the invoice, entered by the customer after the confirmation if they want one;
+    // removed together with the contact data of the request.
+    billingStreet: text('billing_street'),
+    billingPostalCode: text('billing_postal_code'),
+    billingCity: text('billing_city'),
+    billingCountry: text('billing_country'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('payments_request_key').on(t.requestId)],
 )

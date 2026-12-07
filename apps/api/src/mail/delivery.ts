@@ -5,7 +5,7 @@ import type { MailKind, RequestRecord, RequestsRepository } from '../requests/re
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import type { Mailer } from './mailer'
 import type { MailOutbox } from './outbox'
-import type { PaymentMethod } from '../payment/method'
+import type { Payments } from '../payment/payments'
 import { renderMail } from './templates'
 import type { MailContext, MailSettings } from './templates'
 
@@ -18,8 +18,8 @@ export interface MailDeps {
   mail: MailSettings
   /** Secret for the operator's links. */
   linkSecret: string
-  /** How customers pay; only asked for requests paid to the operator directly. */
-  payment: PaymentMethod
+  /** The payment part: what a confirmation says about paying, and invoices. */
+  payment: Payments
   /** Called with the request number when payment details could not be produced. */
   onPaymentFailure?: (reference: string) => void
 }
@@ -59,7 +59,7 @@ export function customerUrl(
 
 /** Everything a template may use, or `null` if the request or its configuration is gone. */
 export async function mailContext(
-  deps: Pick<MailDeps, 'requests' | 'mail' | 'linkSecret'>,
+  deps: Pick<MailDeps, 'requests' | 'mail' | 'linkSecret' | 'payment' | 'now'>,
   config: TenantConfig,
   requestId: string,
 ): Promise<MailContext | null> {
@@ -96,6 +96,7 @@ export async function mailContext(
     settings: deps.mail,
     manageUrl: manageUrl(request, deps),
     customerUrl: customerUrl(request, deps),
+    paymentState: await deps.payment.state({ config, request, offer, location, now: deps.now() }),
     payment: null,
     invoice: null,
   }
@@ -112,13 +113,9 @@ async function withPayment(
   kind: MailKind,
 ): Promise<MailContext> {
   const { request, config, offer, location } = context
-  // Paid through the studio: nothing to do with the operator's payment method.
-  if (request.paymentStatus === 'not_applicable') return context
   const payment = { config, request, offer, location, now: deps.now() }
   try {
     if (kind === 'request_confirmed_customer') {
-      // Only what is still owed needs instructions.
-      if (request.paymentStatus !== 'open' || request.amountRappen <= 0) return context
       return { ...context, payment: await deps.payment.instructions(payment) }
     }
     if (kind === 'invoice_customer') {

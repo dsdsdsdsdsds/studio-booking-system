@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
 import { customerUrl, deliverMail, manageUrl } from '../src/mail/delivery'
-import { noPayment } from '../src/payment/method'
+import { noMethod } from '../src/payment/method'
 import type { PaymentContext, PaymentMethod } from '../src/payment/method'
 import {
   RequestError,
@@ -48,7 +48,7 @@ async function confirmed(
   payment: PaymentMethod,
   configure?: (c: ReturnType<typeof requestDeps>) => void,
 ) {
-  const context = requestDeps({ payment })
+  const context = requestDeps({ method: payment })
   configure?.(context)
   const failures: string[] = []
   const app = createApp({
@@ -112,11 +112,14 @@ describe('payment is exchangeable behind its interface', () => {
     expect(await charged.operatorPage()).not.toContain('Provider ID')
   })
 
-  it('keeps «paid» with the booking part, whoever sets it', async () => {
-    // A method that learns about a payment itself would call the same service as the operator.
-    const { deps, requests } = await confirmed(paymentLink().method)
+  it('records «paid» in the payment part, whoever reports it', async () => {
+    // A method that learns about a payment itself would report it the way the operator does.
+    const { deps, claim, requests } = await confirmed(paymentLink().method)
+    expect(claim()?.status).toBe('open')
     await markRequestPaid(deps, input)
-    expect(requests.requests[0]?.paymentStatus).toBe('paid')
+    expect(claim()?.status).toBe('paid')
+    // The request itself carries nothing about payment.
+    expect(Object.keys(requests.requests[0]!).filter((k) => /pay|bill/i.test(k))).toEqual([])
   })
 
   it('still confirms when the method fails, and reports it', async () => {
@@ -131,7 +134,7 @@ describe('payment is exchangeable behind its interface', () => {
   })
 
   it('works without any payment method at all', async () => {
-    const { confirmation, failures, operatorPage, customerPage } = await confirmed(noPayment)
+    const { confirmation, failures, operatorPage, customerPage } = await confirmed(noMethod)
     expect(confirmation.text).toContain('Die Zahlungsinformationen erhältst du separat.')
     expect(confirmation.attachments!.map((a) => a.filename)).toEqual(['termin.ics'])
     expect(failures).toEqual([])

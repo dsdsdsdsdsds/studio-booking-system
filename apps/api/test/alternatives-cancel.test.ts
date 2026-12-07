@@ -307,7 +307,8 @@ describe('cancelRequest', () => {
     cancelRequest(deps, { ...input, by, ...(message ? { message } : {}) })
 
   it('is free of charge for the customer until 24 h before the appointment', async () => {
-    const { deps, requests, clock } = await confirmed()
+    const { deps, requests, clock, claim } = await confirmed()
+    expect(claim()?.status).toBe('open')
     expect(cancellationTerms(requests.requests[0]!, tenantConfig(), NOW)).toEqual({
       possible: true,
       free: true,
@@ -319,8 +320,9 @@ describe('cancelRequest', () => {
       status: 'cancelled',
       cancelledBy: 'customer',
       cancellationFee: false,
-      paymentStatus: 'not_applicable',
     })
+    // Nothing is owed any more: the payment part keeps no claim.
+    expect(claim()).toBeUndefined()
     expect(requests.events.at(-1)).toMatchObject({
       fromStatus: 'confirmed',
       toStatus: 'cancelled',
@@ -333,13 +335,13 @@ describe('cancelRequest', () => {
   })
 
   it('leaves the full amount due if the customer cancels later than that', async () => {
-    const { deps, clock } = await confirmed()
+    const { deps, clock, claim } = await confirmed()
     clock.now = wed(10) - 24 * HOUR + MINUTE
     expect(await cancel(deps, 'customer')).toMatchObject({
       status: 'cancelled',
       cancellationFee: true,
-      paymentStatus: 'open',
     })
+    expect(claim()?.status).toBe('open')
   })
 
   it('uses the configured number of hours', async () => {
@@ -351,26 +353,21 @@ describe('cancelRequest', () => {
   })
 
   it('never costs the customer anything if the operator cancels', async () => {
-    const { deps, requests, clock } = await confirmed()
+    const { deps, requests, clock, claim } = await confirmed()
     clock.now = wed(10) - HOUR
     const request = await cancel(deps, 'operator', 'Ich bin leider krank.')
-    expect(request).toMatchObject({
-      cancelledBy: 'operator',
-      cancellationFee: false,
-      paymentStatus: 'not_applicable',
-    })
+    expect(request).toMatchObject({ cancelledBy: 'operator', cancellationFee: false })
+    expect(claim()).toBeUndefined()
     // Only the customer needs to be told.
     expect(requests.outbox.at(-1)?.kind).toBe('request_cancelled_customer')
     expect(requests.outbox.filter((m) => m.kind === 'request_cancelled_operator')).toEqual([])
   })
 
   it('keeps «paid» when an already paid appointment is cancelled (refund by hand)', async () => {
-    const { deps } = await confirmed()
+    const { deps, claim } = await confirmed()
     await markRequestPaid(deps, input)
-    expect(await cancel(deps, 'customer')).toMatchObject({
-      cancellationFee: false,
-      paymentStatus: 'paid',
-    })
+    expect(await cancel(deps, 'customer')).toMatchObject({ cancellationFee: false })
+    expect(claim()?.status).toBe('paid')
   })
 
   it('frees the time again, including the travel time elsewhere', async () => {
@@ -391,7 +388,6 @@ describe('cancelRequest', () => {
     expect(await cancel(deps, 'customer')).toMatchObject({
       status: 'cancelled',
       cancellationFee: false,
-      paymentStatus: 'not_applicable',
     })
     const second = await cancelRequest(deps, {
       tenantSlug: 'default',
@@ -415,14 +411,15 @@ describe('cancelRequest', () => {
   })
 
   it('keeps the contact data of a late cancellation until it is paid, then anonymises', async () => {
-    const { deps, requests, clock } = await confirmed()
+    const { deps, requests, clock, claim } = await confirmed()
     clock.now = wed(10) - HOUR
     await cancel(deps, 'customer')
     clock.now = wed(10) + 100 * DAY
     expect(await applyRetention(deps, 'default')).toEqual({ appointments: 0, anonymized: 0 })
     expect(requests.requests[0]?.customerEmail).toBe('anna@example.test')
 
-    expect((await markRequestPaid(deps, input)).paymentStatus).toBe('paid')
+    await markRequestPaid(deps, input)
+    expect(claim()?.status).toBe('paid')
     clock.now += 60 * DAY
     expect(await applyRetention(deps, 'default')).toEqual({ appointments: 0, anonymized: 1 })
     expect(requests.requests[0]?.customerName).toBeNull()
@@ -804,7 +801,7 @@ describe('pages for alternatives and cancellations', () => {
   })
 
   it('offers «paid» for a late cancellation that is still owed', async () => {
-    const { deps, operator, page, post, requests, clock } = await setup()
+    const { deps, operator, page, post, clock, claim } = await setup()
     await confirmRequest(deps, input)
     clock.now = wed(10) - HOUR
     await cancelRequest(deps, { ...input, by: 'customer' })
@@ -812,7 +809,7 @@ describe('pages for alternatives and cancellations', () => {
     expect(shown).toContain('Zu spät storniert: Der volle Betrag bleibt geschuldet.')
     expect(shown).toContain('Als bezahlt markieren')
     await post(operator, 'action=paid')
-    expect(requests.requests[0]?.paymentStatus).toBe('paid')
+    expect(claim()?.status).toBe('paid')
   })
 
   it('keeps both kinds of links apart and protects the customer page like the operator page', async () => {

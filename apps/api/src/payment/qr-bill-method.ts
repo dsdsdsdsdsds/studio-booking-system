@@ -4,7 +4,7 @@ import { localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import { formatAppointment, formatDate, formatMoney } from '../mail/format'
 import type { MailAttachment } from '../mail/mailer'
-import type { PaymentContext, PaymentInstructions, PaymentMethod } from './method'
+import type { MethodContext, PaymentInstructions, PaymentMethod } from './method'
 import { formatVatRate, includedVat, qrBillData, renderQrBill } from './qr-bill'
 import type { PayeeConfig, QrBillDocument } from './qr-bill'
 
@@ -93,10 +93,10 @@ export function payeeFromSettings(settings: AdminSettings | null): PayeeConfig |
  */
 export function qrBillDocument(
   payee: PayeeConfig,
-  context: PaymentContext,
+  context: MethodContext,
 ): { filename: string; document: QrBillDocument } | null {
-  const { request, offer, location, now } = context
-  const billing = request.billingAddress
+  const { request, offer, location, now, claim } = context
+  const billing = claim.billingAddress
   const data = qrBillData(
     payee,
     request,
@@ -145,7 +145,7 @@ export function qrBillDocument(
   if (request.customerName) {
     rows.push([t.billedTo, [request.customerName, ...billedAddress].join(', ')])
   }
-  rows.push([t.terms, request.paymentStatus === 'paid' ? t.paid : t.dueNow])
+  rows.push([t.terms, claim.status === 'paid' ? t.paid : t.dueNow])
   return {
     filename: t.filename(request.reference),
     document: {
@@ -159,7 +159,7 @@ export function qrBillDocument(
         payee.vat?.number ?? '',
       ].filter((line) => line.length > 0),
       rows,
-      paymentPart: request.paymentStatus === 'open',
+      paymentPart: claim.status === 'open',
       createdAt: new Date(now),
     },
   }
@@ -178,7 +178,7 @@ export class QrBillPayment implements PaymentMethod {
     return qrBillData(payee, { reference: 'A-0', amountRappen: 100, currency: 'CHF' }) !== null
   }
 
-  private async bill(context: PaymentContext): Promise<MailAttachment | null> {
+  private async bill(context: MethodContext): Promise<MailAttachment | null> {
     const payee = await this.loadPayee(context.config.tenantId)
     if (!payee) return null
     const bill = qrBillDocument(payee, context)
@@ -190,7 +190,7 @@ export class QrBillPayment implements PaymentMethod {
     }
   }
 
-  async instructions(context: PaymentContext): Promise<PaymentInstructions | null> {
+  async instructions(context: MethodContext): Promise<PaymentInstructions | null> {
     const bill = await this.bill(context)
     if (!bill) return null
     const { request } = context
@@ -200,19 +200,19 @@ export class QrBillPayment implements PaymentMethod {
     }
   }
 
-  async operatorDetails(context: PaymentContext, locale: Locale): Promise<[string, string][]> {
+  async operatorDetails(context: MethodContext, locale: Locale): Promise<[string, string][]> {
     const payee = await this.loadPayee(context.config.tenantId)
     const data = qrBillData(payee, context.request)
     // The reference printed on the bill, to find the payment in the account statement.
     return data ? [[TEXTS[locale].paymentReference, formatReference(data.reference)]] : []
   }
 
-  async canInvoice(context: PaymentContext): Promise<boolean> {
+  async canInvoice(context: MethodContext): Promise<boolean> {
     const payee = await this.loadPayee(context.config.tenantId)
     return qrBillData(payee, context.request) !== null
   }
 
-  invoice(context: PaymentContext): Promise<MailAttachment | null> {
+  invoice(context: MethodContext): Promise<MailAttachment | null> {
     return this.bill(context)
   }
 }

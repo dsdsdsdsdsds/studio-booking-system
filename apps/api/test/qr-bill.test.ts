@@ -222,7 +222,9 @@ describe('invoice details', () => {
     await confirmRequest(context.deps, input)
     const mail = (await mailContext(context.mailDeps, setup.config, 'request-1'))!
     const { config, request, offer, location } = mail
-    return qrBillDocument(setup.payee!, { config, request, offer, location, now: NOW })!.document
+    const claim = context.claim()!
+    return qrBillDocument(setup.payee!, { config, request, offer, location, now: NOW, claim })!
+      .document
   }
 
   it('names date, recipient and that the amount is due immediately', async () => {

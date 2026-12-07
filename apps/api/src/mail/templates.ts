@@ -6,6 +6,7 @@ import { formatAppointment, formatDeadline, formatMoney } from './format'
 import { buildCalendarEntry } from './ics'
 import type { MailAttachment, MailMessage } from './mailer'
 import type { PaymentInstructions } from '../payment/method'
+import type { PaymentState } from '../payment/payments'
 
 /** Addresses and links that are the same for every e-mail of this instance. */
 export interface MailSettings {
@@ -35,7 +36,9 @@ export interface MailContext {
   manageUrl: string
   /** Link to the customer's own page: accept an alternative, cancel or withdraw. */
   customerUrl: string
-  /** How to pay, for the confirmation; from the payment method right before sending. */
+  /** Where the request stands with the payment part (for hints about refunds and amounts due). */
+  paymentState: PaymentState
+  /** How to pay, for the confirmation; from the payment part right before sending. */
   payment: PaymentInstructions | null
   /** Invoice showing the customer's address, for the e-mail that delivers it. */
   invoice: MailAttachment | null
@@ -93,7 +96,6 @@ interface Texts {
     addressSeparately: string
     calendarEntry: string
     paymentSeparately: string
-    paymentViaStudio: string
     cancellation: (hours: number) => string
     howToCancel: (url: string) => string
     calendarDescription: (reference: string) => string
@@ -211,7 +213,6 @@ const TEXTS: Record<Locale, Texts> = {
       addressSeparately: 'I will send you the exact address separately.',
       calendarEntry: 'You will find the appointment attached as a calendar entry (.ics).',
       paymentSeparately: 'You will receive the payment details separately.',
-      paymentViaStudio: 'Payment is made directly through the studio.',
       cancellation: (hours) =>
         `Cancellation: free of charge up to ${hours} hours before the appointment; after that the full amount is due.`,
       howToCancel: (url) => `To cancel, use this link: ${url}`,
@@ -349,7 +350,6 @@ const TEXTS: Record<Locale, Texts> = {
       addressSeparately: 'Die genaue Adresse teile ich dir separat mit.',
       calendarEntry: 'Den Termin findest du im Anhang als Kalendereintrag (.ics).',
       paymentSeparately: 'Die Zahlungsinformationen erhältst du separat.',
-      paymentViaStudio: 'Die Bezahlung erfolgt direkt über das Studio.',
       cancellation: (hours) =>
         `Absage: kostenlos bis ${hours} Stunden vor dem Termin, danach wird der volle Betrag fällig.`,
       howToCancel: (url) => `Absagen kannst du über diesen Link: ${url}`,
@@ -608,9 +608,7 @@ function confirmed(context: MailContext): MailMessage | null {
       address ? null : lines('', t.confirmed.addressSeparately),
       '',
       t.confirmed.calendarEntry,
-      request.paymentStatus === 'not_applicable'
-        ? t.confirmed.paymentViaStudio
-        : (context.payment?.text ?? t.confirmed.paymentSeparately),
+      context.payment?.text ?? t.confirmed.paymentSeparately,
       '',
       t.confirmed.cancellation(config.freeCancellationHours),
       t.confirmed.howToCancel(context.customerUrl),
@@ -757,7 +755,7 @@ function cancelledForCustomer(context: MailContext): MailMessage | null {
         ? null
         : request.cancellationFee
           ? t.cancelled.feeDue(config.freeCancellationHours, amount)
-          : request.paymentStatus === 'paid'
+          : context.paymentState === 'paid'
             ? t.cancelled.refund
             : t.cancelled.noCosts,
       newRequestHint(context, locale),
@@ -798,7 +796,7 @@ function cancelledForOperator(context: MailContext): MailMessage {
         : request.cancellationFee
           ? t.operator.cancelledLate(amount)
           : t.operator.cancelledInTime,
-      appointment && !request.cancellationFee && request.paymentStatus === 'paid'
+      appointment && !request.cancellationFee && context.paymentState === 'paid'
         ? t.operator.refundDue(amount)
         : null,
       '',

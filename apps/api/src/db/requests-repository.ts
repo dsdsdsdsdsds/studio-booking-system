@@ -1,5 +1,17 @@
 import type { EpochMs } from '@studio-booking/core'
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notInArray,
+  sql,
+} from 'drizzle-orm'
 import type {
   ChangeStatusResult,
   ConflictGuard,
@@ -11,7 +23,6 @@ import type {
   RequestsRepository,
   RetentionResult,
   StatusChange,
-  BillingAddress,
 } from '../requests/repository'
 import type { Db } from './client'
 import { selectCommitments } from './commitments'
@@ -34,15 +45,6 @@ function toRecord(row: typeof requests.$inferSelect): RequestRecord {
     customerEmail: row.customerEmail,
     customerPhone: row.customerPhone,
     message: row.message,
-    billingAddress:
-      row.billingStreet !== null && row.billingPostalCode !== null && row.billingCity !== null
-        ? {
-            street: row.billingStreet,
-            postalCode: row.billingPostalCode,
-            city: row.billingCity,
-            country: row.billingCountry ?? 'CH',
-          }
-        : null,
     locale: row.locale,
     submittedBy: row.submittedBy,
     personalDataRemovedAt: row.personalDataRemovedAt?.getTime() ?? null,
@@ -53,7 +55,6 @@ function toRecord(row: typeof requests.$inferSelect): RequestRecord {
     expiresAt: row.expiresAt?.getTime() ?? null,
     amountRappen: row.amountRappen,
     currency: row.currency,
-    paymentStatus: row.paymentStatus,
     cancelledBy: row.cancelledBy,
     cancellationFee: row.cancellationFee,
     createdAt: row.createdAt.getTime(),
@@ -161,7 +162,6 @@ export class DrizzleRequestsRepository implements RequestsRepository {
             expiresAt: request.expiresAt === null ? null : new Date(request.expiresAt),
             amountRappen: request.amountRappen,
             currency: request.currency,
-            paymentStatus: request.paymentStatus,
             createdAt,
             updatedAt: createdAt,
           })
@@ -235,7 +235,6 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           ...(change.cancellation
             ? { cancelledBy: change.cancellation.by, cancellationFee: change.cancellation.fee }
             : {}),
-          ...(change.paymentStatus ? { paymentStatus: change.paymentStatus } : {}),
         })
         .where(and(eq(requests.tenantId, tenantId), eq(requests.id, id)))
         .returning()
@@ -382,60 +381,16 @@ export class DrizzleRequestsRepository implements RequestsRepository {
     return event ?? null
   }
 
-  async markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null> {
-    if (!UUID.test(id)) return null
-    const [row] = await this.db
-      .update(requests)
-      .set({ paymentStatus: 'paid', updatedAt: new Date(at) })
-      .where(
-        and(
-          eq(requests.tenantId, tenantId),
-          eq(requests.id, id),
-          // A confirmed appointment, or a late cancellation whose amount stayed due.
-          or(
-            eq(requests.status, 'confirmed'),
-            and(eq(requests.status, 'cancelled'), eq(requests.cancellationFee, true)),
-          ),
-          eq(requests.paymentStatus, 'open'),
-        ),
-      )
-      .returning()
-    return row ? toRecord(row) : null
-  }
-
-  async setBillingAddress(
-    tenantId: string,
-    id: string,
-    address: BillingAddress,
-    at: EpochMs,
-    notify?: MailKind[],
-  ): Promise<RequestRecord | null> {
-    if (!UUID.test(id)) return null
+  async queueMail(tenantId: string, id: string, kinds: MailKind[], at: EpochMs): Promise<boolean> {
+    if (!UUID.test(id)) return false
     return this.db.transaction(async (tx) => {
       const [row] = await tx
-        .update(requests)
-        .set({
-          billingStreet: address.street,
-          billingPostalCode: address.postalCode,
-          billingCity: address.city,
-          billingCountry: address.country,
-        })
-        .where(
-          and(
-            eq(requests.tenantId, tenantId),
-            eq(requests.id, id),
-            or(
-              eq(requests.status, 'confirmed'),
-              and(eq(requests.status, 'cancelled'), eq(requests.cancellationFee, true)),
-            ),
-            ne(requests.paymentStatus, 'not_applicable'),
-            isNull(requests.personalDataRemovedAt),
-          ),
-        )
-        .returning()
-      if (!row) return null
-      await enqueue(tx, tenantId, [id], notify, new Date(at))
-      return toRecord(row)
+        .select({ id: requests.id })
+        .from(requests)
+        .where(and(eq(requests.tenantId, tenantId), eq(requests.id, id)))
+      if (!row) return false
+      await enqueue(tx, tenantId, [id], kinds, new Date(at))
+      return true
     })
   }
 
@@ -443,7 +398,11 @@ export class DrizzleRequestsRepository implements RequestsRepository {
     tenantId: string,
     cutoff: EpochMs,
     now: EpochMs,
+    keep: readonly string[],
   ): Promise<RetentionResult> {
+    // Left alone on behalf of the payment part: requests whose payment is still open.
+    const kept = keep.filter((id) => UUID.test(id))
+    const notKept = kept.length > 0 ? [notInArray(requests.id, kept)] : []
     const before = new Date(cutoff)
     const removedAt = new Date(now)
     return this.db.transaction(async (tx) => {
@@ -454,10 +413,6 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           customerEmail: null,
           customerPhone: null,
           message: null,
-          billingStreet: null,
-          billingPostalCode: null,
-          billingCity: null,
-          billingCountry: null,
           personalDataRemovedAt: removedAt,
         })
         .where(
@@ -466,7 +421,7 @@ export class DrizzleRequestsRepository implements RequestsRepository {
             isNull(requests.personalDataRemovedAt),
             eq(requests.status, 'confirmed'),
             lte(requests.endsAt, before),
-            ne(requests.paymentStatus, 'open'),
+            ...notKept,
           ),
         )
         .returning({ id: requests.id })
@@ -478,10 +433,6 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           customerEmail: null,
           customerPhone: null,
           message: null,
-          billingStreet: null,
-          billingPostalCode: null,
-          billingCity: null,
-          billingCountry: null,
           personalDataRemovedAt: removedAt,
         })
         .where(
@@ -490,8 +441,7 @@ export class DrizzleRequestsRepository implements RequestsRepository {
             isNull(requests.personalDataRemovedAt),
             inArray(requests.status, ['declined', 'expired', 'cancelled']),
             lte(requests.updatedAt, before),
-            // A late cancellation that is still owed keeps the contact data until it is paid.
-            or(eq(requests.cancellationFee, false), ne(requests.paymentStatus, 'open')),
+            ...notKept,
           ),
         )
         .returning({ id: requests.id })
@@ -519,7 +469,11 @@ export class DrizzleRequestsRepository implements RequestsRepository {
             ),
           )
       }
-      return { appointments: appointments.length, anonymized: anonymized.length }
+      return {
+        appointments: appointments.length,
+        anonymized: anonymized.length,
+        requestIds: [...appointments, ...anonymized].map((row) => row.id),
+      }
     })
   }
 }

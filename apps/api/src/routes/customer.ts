@@ -9,10 +9,11 @@ import { mailContext } from '../mail/delivery'
 import { formatAppointment, formatDeadline, formatMoney } from '../mail/format'
 import type { MailContext, MailSettings } from '../mail/templates'
 import type { RequestStatus } from '../requests/repository'
+import { BILLING_COUNTRIES } from '../payment/payments'
+import type { BillingAddress } from '../payment/method'
 import {
   RequestError,
   acceptAlternative,
-  BILLING_COUNTRIES,
   cancelRequest,
   cancellationTerms,
   invoiceAvailable,
@@ -208,7 +209,8 @@ function customerPage(
   context: MailContext,
   now: number,
   notice: Page | '',
-  canInvoice: boolean,
+  /** From the payment part: whether an invoice with address is possible, and the stored address. */
+  invoice: { possible: boolean; address: BillingAddress | null },
 ): Page {
   const { request, location, offer, studio, config } = context
   const locale = request.locale
@@ -227,7 +229,7 @@ function customerPage(
   const deadline =
     request.expiresAt !== null ? formatDeadline(request.expiresAt, location.timezone, locale) : null
   const overdue = request.expiresAt !== null && request.expiresAt <= now
-  const billing = request.billingAddress
+  const billing = invoice.address
 
   const messageField = html`<label for="message">${t.cancelMessage}</label>
     <textarea id="message" name="message" rows="2" maxlength="1000"></textarea>`
@@ -311,7 +313,7 @@ function customerPage(
           : ''
       }
       ${
-        canInvoice
+        invoice.possible
           ? html`<h2>${t.invoiceTitle}</h2>
               <form method="post">
                 <input type="hidden" name="action" value="invoice" />
@@ -403,8 +405,18 @@ export function customerRoute(options: CustomerRouteOptions) {
         : failed
           ? html`<p class="notice error">${failed}</p>`
           : ''
-      const canInvoice = await invoiceAvailable(options, context.request, context.config)
-      return respond(c, customerPage(context, options.now(), notice, canInvoice))
+      const { config, request, offer, location } = context
+      const possible = await invoiceAvailable(options, request, config)
+      const address = possible
+        ? await options.payment.billingAddress({
+            config,
+            request,
+            offer,
+            location,
+            now: options.now(),
+          })
+        : null
+      return respond(c, customerPage(context, options.now(), notice, { possible, address }))
     })
     .post(
       '/:token',
