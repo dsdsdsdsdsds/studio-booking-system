@@ -14,7 +14,7 @@ Lean Start mit manueller Bestätigung; Studio-Kalender werden nur gelesen.
 | ----------------- | ------------------------------------------------------------------- |
 | `packages/core`   | Verfügbarkeitslogik als reine Funktionen (kein Framework, kein I/O) |
 | `apps/api`        | Hono-Server, Drizzle-Schema (Postgres), `GET /v1/slots`             |
-| `packages/widget` | Buchungsformular (Vue), vorerst nur Gerüst                          |
+| `packages/widget` | Anfrageformular (Vue): Angebot, freie Zeiten, Angaben, Absenden     |
 
 ## Lokal starten
 
@@ -104,6 +104,23 @@ höchstens 1 Stunde; danach zählt der Raum als belegt bzw. die Verfügbarkeit a
 Welche Termine wie zählen (ganztägig, «frei», vorläufig, abgesagt), steht unter den Annahmen in
 [docs/offene-fragen.md](docs/offene-fragen.md).
 
+## Formular lokal ausprobieren
+
+```sh
+pnpm dev                                        # API auf http://localhost:3000
+pnpm --filter @studio-booking/widget dev        # Vorschau auf http://localhost:5173
+```
+
+In `apps/api/.env` muss `CORS_ORIGINS=http://localhost:5173` stehen. Die Vorschauseite steht für
+die Webseite, in die das Formular später eingebaut wird. Mit `SEED_DEV_CALENDARS=true` und
+`CALENDAR_PROVIDER=fixture` zeigt es erfundene freie Zeiten.
+
+**E-Mails lokal ansehen, ohne Mail-Anbieter:** `docker compose up -d mail` startet einen
+Test-Posteingang. Die sechs auskommentierten Zeilen am Ende des E-Mail-Blocks in
+`apps/api/.env.example` in die `.env` übernehmen, API neu starten, Anfrage im Formular absenden
+und die E-Mails unter http://localhost:8025 lesen – samt Link zum Bestätigen. Es verlässt nichts
+den Rechner.
+
 ## E-Mails einrichten
 
 Jeder Statuswechsel löst eine E-Mail aus: Eingangsbestätigung an den Kunden und Benachrichtigung
@@ -146,6 +163,8 @@ lokalen Feed-Server; **der Test gegen echte Kalender steht aus** (siehe «Kalend
 Anfragen können abgesendet, per Link bestätigt oder abgelehnt und als bezahlt markiert werden; die
 E-Mails dazu sind gebaut, aber **noch nie über einen echten Mail-Anbieter verschickt** worden.
 Personendaten werden nach 60 Tagen reduziert bzw. anonymisiert.
-Noch nicht umgesetzt: Formular im Widget, Alternative vorschlagen, Storno, QR-Rechnung,
+Das Formular ist gebaut und lokal im Browser durchgespielt, aber noch nicht in die Webseite
+eingebaut.
+Noch nicht umgesetzt: Einbau in die Webseite, Alternative vorschlagen, Storno, QR-Rechnung,
 Kalenderquellen erfassen, Deployment.
 Details im Abschnitt «Stand» in [CLAUDE.md](CLAUDE.md).

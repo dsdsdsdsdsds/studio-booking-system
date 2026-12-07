@@ -69,7 +69,7 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     Bestätigen prüft nur eigene bestätigte Termine inkl. Reisezeit, **nicht** erneut die Kalender
     (die Betreiberin hat den Raum dann schon selbst gebucht).
   - `src/mail/` – E-Mails (Pflichtenheft Abschnitt 10), nur Text. `templates.ts`: alle Texte an
-    einer Stelle (Sie-Form, Schweizer Schreibweise). `delivery.ts`: `deliverMail` arbeitet die
+    einer Stelle (Du-Form, Schweizer Schreibweise). `delivery.ts`: `deliverMail` arbeitet die
     Tabelle `mail_outbox` ab – eine Zeile entsteht in derselben Transaktion wie der Statuswechsel,
     der Text wird erst beim Versand aus den aktuellen Daten erzeugt (Outbox ohne Personendaten),
     Wiederholung mit wachsenden Pausen, Zustellung «mindestens einmal». `createMailPump` verhindert
@@ -77,7 +77,8 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     `smtp.ts`: nodemailer. `ics.ts`: Kalendereintrag der Zusage (über ical.js).
   - `src/links/tokens.ts` – HMAC-signierter Link je Anfrage für die Betreiberin
     (`v1.<Anfrage>.<Ablauf>.<Signatur>`, gültig bis 90 Tage nach dem Termin).
-  - `src/routes/` – dünne HTTP-Schicht. `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`,
+  - `src/routes/` – dünne HTTP-Schicht. `GET /v1/config` (Standorte, Angebote, Antwortfrist für
+    das Formular), `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`,
     `POST /v1/requests` (Zod, Honeypot-Feld `website`, Rate-Limit je Client, Body max. 16 KB),
     `GET|POST /a/:token` (`actions.ts`): Seite der Betreiberin zum Bestätigen, Ablehnen und
     «bezahlt» Markieren. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
@@ -86,7 +87,15 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     `DrizzleRequestsRepository`, `commitments.ts` (gemeinsame Abfrage der Termine),
     `DrizzleCalendarSyncRepository` (Sync-Status je Kalenderquelle).
     Migrationen in `apps/api/drizzle/` (von `drizzle-kit generate` erzeugt, nie von Hand editieren).
-- `packages/widget` – Buchungsformular (Vue), später zusätzlich als Web Component. Nur Gerüst.
+- `packages/widget` – Anfrageformular (Vue 3), später zusätzlich als Web Component (K9).
+  - `BookingWidget.vue`: drei Schritte (Angebot/Standort → freie Zeiten je Tag und Ort → Angaben),
+    Du-Form, mobile first, erbt Schrift und Textfarbe der Seite, Farben über CSS-Variablen
+    (`--booking-accent` u. a.), keine feste Höhe. Props: `apiBaseUrl`, `privacyUrl`, `termsUrl`.
+  - `api.ts` (Client für `/v1/config`, `/v1/slots`, `/v1/requests`), `format.ts`, `validation.ts`
+    (gleiche Regeln wie die API). Zeiten kommen als Wandzeit von der API: **keine
+    Zeitzonenrechnung im Browser**.
+  - Tests mit Vitest, happy-dom und `@vue/test-utils`; `pnpm --filter @studio-booking/widget dev`
+    startet eine Vorschauseite (`index.html`, `VITE_API_URL`).
 - `apps/admin` – noch nicht angelegt (Lean Start: signierte Links in E-Mails).
 
 ### Kalender-Anbindung: Entscheide
@@ -190,9 +199,14 @@ Kalender.
   Test-Server, Link aus der E-Mail, Bestätigen, «bezahlt». **Nie gegen einen echten Mail-Anbieter
   getestet.** Ohne `MAIL_TRANSPORT=smtp` werden E-Mails nur ins Log geschrieben (mit Personendaten
   – nur für die Entwicklung).
+- Formular im Widget gebaut (Details oben) und in einem echten mobilen Browser (Playwright) gegen
+  API und lokales Postgres durchgespielt, inkl. Absenden. E-Mail-Texte auf Du umgestellt.
+  `docker-compose.yml` hat neu einen lokalen Test-Posteingang (Mailpit, Port 8025) – hier **nicht
+  gestartet** (kein Docker-Daemon), der SMTP-Versand selbst ist geprüft.
 - Noch nicht gebaut: Alternative vorschlagen (A2/A3), Storno, Zahlungsinformationen/QR-Rechnung in
-  der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Formular im Widget.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 210).
+  der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Widget als Web
+  Component und Einbau in die Webseite, Mehrsprachigkeit (K10).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 212, widget 23).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -206,5 +220,5 @@ Kalender.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
 README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), Test mit echtem
-Mail-Anbieter, Widget ans Formular anbinden, Alternative vorschlagen, Storno, QR-Rechnung,
-Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–27).
+Mail-Anbieter, Widget in die Webseite einbauen (Web Component), Alternative vorschlagen, Storno, QR-Rechnung,
+Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–28).

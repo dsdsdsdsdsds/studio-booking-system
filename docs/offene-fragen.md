@@ -118,10 +118,11 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     - Noch offen: Auskunfts- und Löschbegehren einzelner Kunden vor Ablauf der Frist (heute nur
       von Hand in der DB); stornierte Termine mit noch geschuldetem Betrag (kommt mit dem Storno).
 
-24. **Texte und Anrede der E-Mails:** Geschrieben in Sie-Form und Ich-Perspektive der
-    Betreiberin; unterschrieben mit dem Namen des Mandanten. Bitte durchlesen und Anrede (Sie/Du)
-    bestätigen. Die Texte stehen im Code (`apps/api/src/mail/templates.ts`), nicht in pflegbaren
-    Vorlagen, wie es das Pflichtenheft (Abschnitt 10) vorsieht – kommt mit einer Oberfläche.
+24. **Texte und Anrede:** entschieden (2026-12-07): Du-Form, in E-Mails und im Formular;
+    Ich-Perspektive der Betreiberin, unterschrieben mit dem Namen des Mandanten. Die Texte stehen
+    im Code (`apps/api/src/mail/templates.ts`, `packages/widget/src/BookingWidget.vue`), nicht in
+    pflegbaren Vorlagen, wie es das Pflichtenheft (Abschnitt 10) vorsieht – kommt mit einer
+    Oberfläche. Bitte die Texte einmal durchlesen.
 25. **Lücken gegenüber dem Pflichtenheft bei den E-Mails:**
     - Zusage ohne Storno-Link und ohne Zahlungsinformationen: Der Text sagt «Für eine Absage
       antworten Sie bitte auf diese E-Mail» und «Die Zahlungsinformationen erhalten Sie separat»
@@ -138,6 +139,25 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     aufgegeben. Das steht nur im Log und in `mail_outbox`; die Betreiberin wird nicht aktiv
     benachrichtigt (wie bei Sync-Fehlern, Abschnitt 12 «Betrieb»). Ist ihre eigene
     Benachrichtigung betroffen, erfährt sie von der Anfrage nichts.
+
+28. **Formular – offen:**
+    - Einbau in die bestehende Webseite (K9): Das Formular ist eine Vue-Komponente; die Variante
+      als Web Component für fremde Seiten fehlt noch. Welche Technik hat die Webseite?
+    - Adressen der Datenschutzerklärung und der AGB/Stornobedingungen (K6) – ohne sie zeigt das
+      Formular die Einwilligung ohne Link.
+    - Mehrsprachigkeit (K10, «Kann») ist nicht umgesetzt; alles ist Deutsch.
+    - Farben: Standard ist ein dunkles Grün; anpassbar über CSS-Variablen der Seite.
+
+## Annahmen im Formular
+
+- **Drei Schritte:** Angebot und Standort (alle Standorte vorgewählt) → freie Zeiten → Angaben.
+  Ein Klick auf eine Zeit führt direkt zu den Angaben.
+- **Freie Zeiten** je Tag, nächster Tag zuoberst (K3), innerhalb des Tages nach Ort gruppiert mit
+  der ungefähren Lage (K8). Zuerst drei Tage, weitere auf Knopfdruck.
+- **Zeit nicht mehr frei beim Absenden:** zurück zur Zeitauswahl mit Hinweis; die Angaben bleiben.
+- **Hinweis vor dem Absenden (K5):** «Das ist eine Anfrage, noch keine Buchung», Antwortfrist und
+  dass die Zeit erst mit der Bestätigung reserviert ist.
+- **Nach dem Absenden** zeigt das Formular Anfragenummer und Antwortfrist, keine Adresse.
 
 ## Annahmen bei den E-Mails
 
