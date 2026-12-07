@@ -15,6 +15,7 @@ import {
   settingsToForm,
 } from '../admin/forms'
 import type { FieldError, FormResult, FormValues } from '../admin/forms'
+import type { CatalogRepository } from '../admin/catalog'
 import type { AdminCalendarSource, AdminRepository, AdminSettings } from '../admin/repository'
 import type { CalendarProvider, CalendarSource, CalendarSourceRole } from '../calendar/provider'
 import { LOCALES } from '../i18n/locale'
@@ -30,13 +31,15 @@ import type { Mailer } from '../mail/mailer'
 import type { MailSettings } from '../mail/templates'
 import { qrBillData } from '../payment/qr-bill'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
-import { layout, respond } from './pages'
+import { catalogRoutes, catalogTitles } from './admin-catalog'
+import { layout, respond, selectInput, textInput } from './pages'
 import type { Page } from './pages'
 import { RateLimiter } from './rate-limit'
 
 export interface AdminRouteOptions {
   repository: SlotsRepository
   admin: AdminRepository
+  catalog: CatalogRepository
   calendar: CalendarProvider
   /** Sends the login link; it only ever goes to the operator's own address. */
   mailer: Mailer
@@ -102,6 +105,10 @@ const en = {
     noTerms: 'No link to the terms and conditions.',
     noPrivacy: 'No link to the privacy policy.',
     roomsWithout: (rooms: string) => `Rooms without a calendar (count as occupied): ${rooms}`,
+    studiosClosed: (studios: string) =>
+      `Studios without opening hours (nothing is offered): ${studios}`,
+    studiosNoAddress: (studios: string) =>
+      `Studios without an address (missing in the confirmation): ${studios}`,
     noAvailability: (locations: string) =>
       `No «available» calendar for: ${locations} – no times are offered there.`,
     failing: (count: number) => `${count} calendar(s) could not be read the last time.`,
@@ -250,6 +257,9 @@ const de: typeof en = {
     noTerms: 'Kein Link zu den AGB.',
     noPrivacy: 'Kein Link zur Datenschutzerklärung.',
     roomsWithout: (rooms) => `Räume ohne Kalender (gelten als belegt): ${rooms}`,
+    studiosClosed: (studios) =>
+      `Studios ohne Öffnungszeiten (es wird nichts angeboten): ${studios}`,
+    studiosNoAddress: (studios) => `Studios ohne Adresse (fehlt in der Zusage): ${studios}`,
     noAvailability: (locations) =>
       `Kein «Verfügbar»-Kalender für: ${locations} – dort werden keine Zeiten angeboten.`,
     failing: (count) => `${count} Kalender konnte(n) beim letzten Mal nicht gelesen werden.`,
@@ -352,11 +362,6 @@ const TEXTS: Record<Locale, typeof en> = { en, de }
 type Texts = typeof en
 type Errors = Record<string, FieldError>
 
-function errorOf(t: Texts, errors: Errors, name: string): Page | '' {
-  const error = errors[name]
-  return error ? html`<p class="field-error">${t.errors[error]}</p>` : ''
-}
-
 function textField(
   t: Texts,
   name: string,
@@ -365,9 +370,8 @@ function textField(
   errors: Errors,
   hint?: string,
 ): Page {
-  return html`<label for="${name}">${label}</label>
-    <input type="text" id="${name}" name="${name}" value="${values[name] ?? ''}" maxlength="2000" />
-    ${hint ? html`<p class="hint">${hint}</p>` : ''} ${errorOf(t, errors, name)}`
+  const error = errors[name]
+  return textInput(name, label, values[name] ?? '', { hint, error: error && t.errors[error] })
 }
 
 function selectField(
@@ -378,15 +382,8 @@ function selectField(
   values: FormValues,
   errors: Errors,
 ): Page {
-  return html`<label for="${name}">${label}</label>
-    <select id="${name}" name="${name}">
-      ${choices.map(([value, text]) =>
-        value === (values[name] ?? '')
-          ? html`<option value="${value}" selected>${text}</option>`
-          : html`<option value="${value}">${text}</option>`,
-      )}
-    </select>
-    ${errorOf(t, errors, name)}`
+  const error = errors[name]
+  return selectInput(name, label, choices, values[name] ?? '', error && t.errors[error])
 }
 
 function frame(t: Texts, locale: Locale, title: string, body: Page, loggedIn = true): Page {
@@ -399,7 +396,9 @@ function frame(t: Texts, locale: Locale, title: string, body: Page, loggedIn = t
               <span>
                 <a href="/admin">${t.nav.overview}</a> ·
                 <a href="/admin/settings">${t.nav.settings}</a> ·
-                <a href="/admin/calendars">${t.nav.calendars}</a>
+                <a href="/admin/calendars">${t.nav.calendars}</a> ·
+                <a href="/admin/studios">${catalogTitles(locale).studios}</a> ·
+                <a href="/admin/offers">${catalogTitles(locale).offers}</a>
               </span>
               <form method="post" action="/admin/logout" class="inline">
                 <button type="submit" class="link">${t.nav.logout}</button>
@@ -443,6 +442,9 @@ function overviewPage(
             !availability.some((s) => s.locationId === null || s.locationId === l.id),
         )
       : []
+  const studios = config.locations.filter((l) => l.status === 'active').flatMap((l) => l.studios)
+  const closed = studios.filter((s) => s.openingHours.length === 0).map((s) => s.name)
+  const noAddress = studios.filter((s) => !s.address).map((s) => s.name)
   const failing = sources.filter((s) => s.lastSyncError !== null).length
   const neverRead = sources.filter((s) => s.lastSyncedAt === null && s.lastSyncError === null)
   const todo = [
@@ -452,6 +454,8 @@ function overviewPage(
     roomsWithout.length > 0
       ? t.overview.roomsWithout(roomsWithout.map(([, label]) => label).join(', '))
       : null,
+    closed.length > 0 ? t.overview.studiosClosed(closed.join(', ')) : null,
+    noAddress.length > 0 ? t.overview.studiosNoAddress(noAddress.join(', ')) : null,
     withoutAvailability.length > 0
       ? t.overview.noAvailability(withoutAvailability.map((l) => l.name).join(', '))
       : null,
@@ -886,6 +890,17 @@ export function adminRoute(options: AdminRouteOptions) {
     }
     return next()
   })
+
+  app.route(
+    '/',
+    catalogRoutes({
+      catalog: options.catalog,
+      load,
+      page: (c, locale, title, body, status) =>
+        respond(c, frame(TEXTS[locale], locale, title, body), status),
+      formValues,
+    }),
+  )
 
   app.get('/', async (c) => {
     const { t, locale, config, settings } = await load()

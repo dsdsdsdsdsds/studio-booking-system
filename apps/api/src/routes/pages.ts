@@ -134,6 +134,8 @@ export function layout(locale: Locale, title: string, body: Page): Page {
           }
           nav {
             display: flex;
+            flex-wrap: wrap;
+            gap: 0.25rem 1rem;
             justify-content: space-between;
             margin: 1rem 0;
           }
@@ -143,6 +145,38 @@ export function layout(locale: Locale, title: string, body: Page): Page {
         ${body}
       </body>
     </html>`
+}
+
+/** A labelled text field with an optional hint and error message below it. */
+export function textInput(
+  name: string,
+  label: string,
+  value: string,
+  extra: { hint?: string | undefined; error?: string | undefined } = {},
+): Page {
+  return html`<label for="${name}">${label}</label>
+    <input type="text" id="${name}" name="${name}" value="${value}" maxlength="2000" />
+    ${extra.hint ? html`<p class="hint">${extra.hint}</p>` : ''}
+    ${extra.error ? html`<p class="field-error">${extra.error}</p>` : ''}`
+}
+
+/** A labelled selection; `value` is the chosen one. */
+export function selectInput(
+  name: string,
+  label: string,
+  choices: [value: string, label: string][],
+  value: string,
+  error?: string,
+): Page {
+  return html`<label for="${name}">${label}</label>
+    <select id="${name}" name="${name}">
+      ${choices.map(([choice, text]) =>
+        choice === value
+          ? html`<option value="${choice}" selected>${text}</option>`
+          : html`<option value="${choice}">${text}</option>`,
+      )}
+    </select>
+    ${error ? html`<p class="field-error">${error}</p>` : ''}`
 }
 
 /** A row of a definition list; nothing if there is no value. */

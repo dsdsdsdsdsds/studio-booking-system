@@ -116,6 +116,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
             name: studio.name,
             address: studio.address,
             bookingPortalUrl: studio.bookingPortalUrl,
+            bookingSystem: studio.bookingSystem,
             priority: studio.priority,
             areaDescription: studio.areaDescription,
             areaDescriptionI18n: studio.areaDescriptionI18n,

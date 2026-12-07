@@ -268,9 +268,19 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       (Verfügbarkeitsmodus, Vorlauf, Horizont, Reisezeit, Antwortfrist, Erinnerung,
       Stornofrist), Kalender (hinzufügen, ändern, entfernen, «Jetzt lesen», Stand der letzten
       Abfrage).
-    - **Noch nicht einstellbar:** Standorte, Studios (Adresse, Öffnungszeiten, Zahlungsweg),
-      Räume, Angebote und Preise, Übersetzungen, Aufbewahrungsfrist, E-Mail-Texte. Diese bleiben
-      vorerst in der Datenbank bzw. im Code.
+    - **Seit 2026-12-07 auch einstellbar:** Studios (Name, Adresse, ungefähre Lage mit
+      Übersetzung, Öffnungszeiten je Wochentag, Zahlungsweg, Buchungsportal, Reihenfolge), Räume,
+      Angebote (Name mit Übersetzung, Dauer, Preis, an/aus), Standorte (Name, aktiv/in
+      Vorbereitung). Annahmen dabei:
+      - Öffnungszeiten werden als Text je Tag eingegeben («8-12, 14:00–20:00»); was nicht
+        eindeutig lesbar ist, wird abgelehnt, nie geraten.
+      - Studio oder Raum entfernen verlangt eine Bestätigung und löscht die zugehörigen
+        Kalender mit; Anfragen und Termine bleiben, zeigen das Studio bzw. den Raum aber nicht
+        mehr. Vor dem Entfernen wird **nicht** geprüft, ob noch bestätigte Termine dort liegen.
+      - Angebote werden nie gelöscht, nur abgeschaltet; ein geänderter Preis gilt nur für neue
+        Anfragen. Das Kürzel eines neuen Angebots entsteht aus dem Namen und ändert sich nicht.
+      - Neue Standorte anlegen, Standort-Kürzel und Zeitzone: weiterhin nur in der Datenbank.
+    - **Noch nicht einstellbar:** Aufbewahrungsfrist, E-Mail-Texte, Raster der Startzeiten.
     - Der Link oder die ID eines Kalenders wird nach dem Speichern nie mehr vollständig
       angezeigt (nur der Servername bzw. die ersten Zeichen).
     - «Abmelden» gilt für das Gerät; eine gestohlene Sitzung würde bis zu 7 Tage gelten. Alle

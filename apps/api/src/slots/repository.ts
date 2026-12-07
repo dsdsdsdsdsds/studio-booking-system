@@ -30,6 +30,7 @@ export interface StudioConfig {
   address: string | null
   /** Where the operator books the room herself. */
   bookingPortalUrl: string | null
+  bookingSystem: 'ptminder' | 'kenko' | 'other'
   priority: number
   /** Approximate location shown before the confirmation (K8); never the address. */
   areaDescription: string | null

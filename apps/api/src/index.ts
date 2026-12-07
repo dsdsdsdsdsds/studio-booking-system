@@ -6,6 +6,7 @@ import { createApp } from './app'
 import { createCalendarProvider } from './calendar/factory'
 import { DrizzleCalendarSyncRepository } from './db/calendar-sync-repository'
 import { DrizzleAdminRepository } from './db/admin-repository'
+import { DrizzleCatalogRepository } from './db/catalog-repository'
 import { alertGivenUpMail, alertMissingBill, checkCalendarHealth } from './alerts/operator-alerts'
 import { createDb } from './db/client'
 import { DrizzleMailOutbox } from './db/mail-outbox'
@@ -101,7 +102,7 @@ const app = createApp({
   mail,
   linkSecret,
   onMailQueued: () => mailPump.kick(),
-  admin: { repository: admin, mailer },
+  admin: { repository: admin, catalog: new DrizzleCatalogRepository(db), mailer },
   tenantSlug: env.TENANT_SLUG,
   corsOrigins: env.CORS_ORIGINS,
   clientKey: (c) => {

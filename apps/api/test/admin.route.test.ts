@@ -1,5 +1,6 @@
 import { DAY, MINUTE } from '@studio-booking/core'
 import { describe, expect, it } from 'vitest'
+import { InMemoryCatalogRepository } from '../src/admin/in-memory-catalog'
 import { InMemoryAdminRepository } from '../src/admin/in-memory-repository'
 import type { AdminSettings } from '../src/admin/repository'
 import { createApp } from '../src/app'
@@ -51,7 +52,7 @@ function setup(overrides: Partial<AdminSettings> = {}) {
     corsOrigins: ['https://example.test'],
     mail: MAIL_SETTINGS,
     linkSecret: LINK_SECRET,
-    admin: { repository: admin, mailer },
+    admin: { repository: admin, catalog: new InMemoryCatalogRepository(context.config), mailer },
   })
   let cookie = ''
   const get = (path: string) => app.request(path, cookie ? { headers: { cookie } } : {})

@@ -216,7 +216,8 @@ gültig, einmal benutzbar); danach bleibt das Gerät 7 Tage angemeldet. Ohne `MA
 steht der Link in der Konsole der API. Wer dieses Postfach lesen kann, kann die Einstellungen
 ändern – das Postfach also gut schützen.
 
-Standorte, Studios, Räume und Angebote sind dort noch nicht änderbar.
+Ebenfalls dort: Studios (Adresse, Öffnungszeiten, Zahlungsweg), Räume und Angebote (Preis,
+Dauer, Übersetzung). Neue Standorte entstehen weiterhin über den Seed bzw. die Datenbank.
 
 Fällt etwas still aus, erhält die Betreiberin eine E-Mail: ein Kalender ist nicht mehr lesbar,
 eine E-Mail wurde nach allen Versuchen aufgegeben, oder eine Zusage ging ohne QR-Rechnung hinaus.

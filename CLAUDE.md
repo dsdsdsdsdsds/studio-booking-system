@@ -127,7 +127,10 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     `Sec-Fetch-Site`, `Origin` nur als Rückfall (wegen `no-referrer` senden die Seiten
     `Origin: null`). Validierung in `src/admin/forms.ts`, Speicher `AdminRepository`
     (`src/admin/`, Postgres: `db/admin-repository.ts`). Kalender-Link/-ID wird nie vollständig
-    angezeigt oder ins Formular zurückgeschrieben.
+    angezeigt oder ins Formular zurückgeschrieben. Darin eingehängt `admin-catalog.ts`: Standorte,
+    Studios (inkl. Öffnungszeiten als Text je Wochentag, `parsePeriods`), Räume, Angebote –
+    `CatalogRepository` (`src/admin/catalog.ts`, Postgres: `db/catalog-repository.ts`), Formulare
+    in `src/admin/catalog-forms.ts`; Entfernen nur über eine Bestätigungsseite.
     Gemeinsames Layout in `pages.ts`. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
     (POST, danach Redirect). Seite mit `no-store`, `no-referrer`, strikter CSP, ohne CORS.
   - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`,
@@ -205,7 +208,8 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
   Kein sichtbarer Text steht fest im Code ausserhalb der Wörterbücher: Formular
   `packages/widget/src/messages.ts`, E-Mails `apps/api/src/mail/templates.ts` (`TEXTS`), Seiten der
   Betreiberin `apps/api/src/routes/actions.ts`, des Kunden `routes/customer.ts` und der
-  Einstellungen `routes/admin.ts` (je `TEXTS`). Neue Sprache = Eintrag in diesen fünf
+  Einstellungen `routes/admin.ts` und `routes/admin-catalog.ts` (je `TEXTS`). Neue Sprache =
+  Eintrag in diesen sechs
   plus `LOCALES` (API: `src/i18n/locale.ts`, Enum `locale` im Schema). Deutsch: Du-Form,
   Schweizer Schreibweise («ss» statt «ß»). Jeder neue Text braucht beide Sprachen.
 - Prettier: keine Semikolons, einfache Anführungszeichen, 100 Zeichen. ESLint flat config.
@@ -286,14 +290,15 @@ Kalender.
   Browser (Playwright) gegen API und lokales Postgres durchgespielt: Anmelden per Link aus dem
   Log, Speichern mit Fehlermeldung und Korrektur, Kalender ändern, «Jetzt lesen» gegen einen
   lokalen Feed (erfolgreich und gescheitert), Abmelden. Das Postgres-`AdminRepository` hat keine
-  automatischen Tests. Nicht einstellbar: Standorte, Studios, Räume, Angebote, Übersetzungen.
+  automatischen Tests. Seither ergänzt: Studios, Räume, Angebote und Standorte (ebenfalls im
+  Browser gegen lokales Postgres durchgespielt; `DrizzleCatalogRepository` ohne automatische
+  Tests).
 - Meldungen bei Ausfällen (Details oben, Migration `0013_bitter_reptil.sql`); Kalender-Prüfung
   alle 5 min, nur mit `CALENDAR_PROVIDER=live`. Gegen lokales Postgres geprüft (melden, nicht
   doppelt melden, Erholung). Fällt der Versand ganz aus, kommt auch keine Meldung an.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
-  Nuxt-Webseite (dort noch nie ausprobiert), Übersicht der Anfragen (A4), Pflege von Studios und
-  Angeboten.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 357, widget 30).
+  Nuxt-Webseite (dort noch nie ausprobiert), Übersicht der Anfragen (A4).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 384, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
