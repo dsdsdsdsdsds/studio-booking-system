@@ -230,7 +230,13 @@ watch(locale, async () => {
 </script>
 
 <template>
-  <section class="bw" :aria-label="m.formLabel" :lang="locale">
+  <!-- `data-api-description` lets programs that read the page find the API behind the form. -->
+  <section
+    class="bw"
+    :aria-label="m.formLabel"
+    :lang="locale"
+    :data-api-description="`${apiBaseUrl.replace(/\/+$/, '')}/v1/openapi.json`"
+  >
     <p v-if="phase === 'loading'" class="bw-status" role="status">{{ m.loading }}</p>
 
     <p v-else-if="phase === 'unavailable'" class="bw-status bw-error" role="alert">

@@ -3,6 +3,7 @@ import { cors } from 'hono/cors'
 import { actionsRoute } from './routes/actions'
 import type { ActionsRouteOptions } from './routes/actions'
 import { configRoute } from './routes/config'
+import { assistantGuideRoute, openApiRoute } from './routes/docs'
 import { requestsRoute } from './routes/requests'
 import type { RequestsRouteOptions } from './routes/requests'
 import { slotsRoute } from './routes/slots'
@@ -19,6 +20,9 @@ export function createApp(options: AppOptions) {
   const allowedOrigins = options.corsOrigins ?? []
   app.use('/v1/*', cors({ origin: (origin) => (allowedOrigins.includes(origin) ? origin : null) }))
   app.get('/health', (c) => c.json({ status: 'ok' }))
+  const docs = { serverUrl: options.mail.publicApiUrl }
+  app.route('/v1/openapi.json', openApiRoute(docs))
+  app.route('/llms.txt', assistantGuideRoute(docs))
   app.route('/v1/config', configRoute(options))
   app.route('/v1/slots', slotsRoute(options))
   app.route('/v1/requests', requestsRoute(options))

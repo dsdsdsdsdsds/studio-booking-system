@@ -15,16 +15,18 @@ export class RateLimiter {
 
   constructor(private readonly options: RateLimitOptions) {}
 
-  /** Counts the call and tells whether it is still within the limit. */
-  allow(key: string, now: EpochMs): boolean {
+  /** Counts the call; `retryAfterMs` is set if it exceeds the limit. */
+  check(key: string, now: EpochMs): { allowed: true } | { allowed: false; retryAfterMs: number } {
     if (this.windows.size > 10_000) this.prune(now)
     const window = this.windows.get(key)
     if (!window || window.resetAt <= now) {
       this.windows.set(key, { count: 1, resetAt: now + this.options.windowMs })
-      return true
+      return { allowed: true }
     }
     window.count++
     return window.count <= this.options.limit
+      ? { allowed: true }
+      : { allowed: false, retryAfterMs: window.resetAt - now }
   }
 
   private prune(now: EpochMs): void {

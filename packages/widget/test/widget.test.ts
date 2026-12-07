@@ -376,6 +376,10 @@ describe('BookingWidget in English (the default)', () => {
     await flushPromises()
     expect(configLocales).toEqual(['en'])
     expect(wrapper.find('section').attributes('lang')).toBe('en')
+    // Programs reading the page find the description of the API behind the form.
+    expect(wrapper.find('section').attributes('data-api-description')).toBe(
+      'https://api.example.test/v1/openapi.json',
+    )
     let text = wrapper.text().replace(/\s+/g, ' ')
     expect(text).toContain('Step 1 of 3')
     expect(text).toContain('What would you like to request?')

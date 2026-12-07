@@ -39,7 +39,9 @@ export function requestsRoute(options: RequestsRouteOptions) {
     }),
     async (c) => {
       c.header('Cache-Control', 'no-store')
-      if (!limiter.allow(clientKey(c), options.now())) {
+      const limit = limiter.check(clientKey(c), options.now())
+      if (!limit.allowed) {
+        c.header('Retry-After', String(Math.ceil(limit.retryAfterMs / 1000)))
         return error(c, 429, 'rate_limited', 'Too many requests, please try again later')
       }
 
