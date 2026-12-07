@@ -39,6 +39,7 @@ describe('expandIcalFeed: time values', () => {
       end: Date.UTC(2026, 11, 9, 9),
       allDay: false,
       transparent: false,
+      declined: false,
       status: 'confirmed',
     })
   })

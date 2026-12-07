@@ -60,14 +60,12 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     Entschieden (2026-12-07): OAuth vorerst nicht umsetzen; erst bei Mojo und xoxo nachfragen. Das Schreiben von
     vorläufigen/bestätigten Terminen in den eigenen Kalender (Abschnitt 6) ist mit dem
     Nur-Lese-Zugriff bewusst nicht möglich und später separat zu lösen.
-14. **«Frei» markierte und ganztägige Termine:** Google markiert ganztägige Termine standardmässig
-    als «Frei». Umgesetzt ist die vorsichtige Lesart (siehe Annahmen unten): In Belegungs- und
-    «Blockiert»-Kalendern blockiert auch ein «frei» markierter Termin; im «Verfügbar»-Kalender und
-    in Freigabefenster-Feeds zählt er nicht. Passt das, oder sollen «frei» markierte Termine in den
-    Studio-Kalendern den Raum nicht belegen?
-15. **Vorläufige Termine in Studio-Kalendern** (PTminder/Kenko, Status «tentative»): entschieden
-    (2026-12-07). Sie blockieren den Raum. Das soll im System einstellbar werden (Standard:
-    blockiert) – noch nicht umgesetzt, heute fest in `apps/api/src/calendar/events.ts`.
+14. **«Frei» markierte und ganztägige Termine:** umgesetzt als Option je Kalender (2026-12-07).
+    Google markiert ganztägige Termine standardmässig als «Frei»; ohne Einstellung gilt deshalb
+    die vorsichtige Lesart (siehe Annahmen unten). Je Kalender umstellbar mit `count_all_day` und
+    `count_free_marked` in `calendar_sources`.
+15. **Vorläufige Termine** (Status «tentative»): entschieden und umgesetzt (2026-12-07). Sie
+    blockieren in Studio- und «Blockiert»-Kalendern; je Kalender umstellbar mit `count_tentative`.
 16. **Zeitzone für ganztägige und «floating» Termine:** entschieden (2026-12-07). Massgeblich ist
     die Zeitzone, in der das Studio steht. Heute gilt fest Europe/Zurich (`DEFAULT_TIMEZONE`), was
     für Zug und Zürich dasselbe ist; beim Ausbau auf die Zeitzone des Standorts
@@ -76,9 +74,11 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     bei einer Slot-Abfrage geladen werden (danach 2 min zwischengespeichert). Ein
     Hintergrund-Abgleich folgt, sobald die Admin-Anzeige des Sync-Status (A8) kommt oder die erste
     Ladezeit stört.
-18. **Einladungen im eigenen Kalender:** Ein Termin, den die Betreiberin abgelehnt hat, blockiert
-    im «Blockiert»-Kalender trotzdem (der Antwortstatus wird nicht ausgewertet). Relevant, falls
-    dort Einladungen landen.
+18. **Abgelehnte Einladungen:** umgesetzt als Option je Kalender (2026-12-07). Ohne Einstellung
+    blockiert eine abgelehnte Einladung im «Blockiert»-Kalender weiterhin; mit
+    `count_declined = false` zählt sie nicht. Erkennbar nur bei Google-Kalendern (Antwort des
+    Kalender-Inhabers); ein iCal-Feed verrät nicht, wessen Kalender er ist. Dafür wird von Google
+    zusätzlich der Antwortstatus der Teilnehmer gelesen, weiterhin ohne Namen und Adressen.
 
 ### Rückmeldungen der Betreiberin (2026-12-07)
 
@@ -98,7 +98,11 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 ## Annahmen in der Kalender-Anbindung
 
 Für iCal-Feeds und Google Calendar gleich umgesetzt (`apps/api/src/calendar/events.ts`) und mit
-Tests belegt. Grundsatz: Jeder Zweifelsfall führt zu weniger Slots.
+Tests belegt. Grundsatz: Jeder Zweifelsfall führt zu weniger Slots. Die Tabelle zeigt das Verhalten
+ohne Einstellung; die Zeilen «frei», vorläufig, ganztägig und abgelehnt lassen sich je Kalender
+umstellen (`count_free_marked`, `count_tentative`, `count_all_day`, `count_declined`; leer =
+Verhalten laut Tabelle). Ein Termin mit mehreren dieser Eigenschaften zählt nur, wenn alle zählen.
+Eine Änderung wirkt nach Ablauf des Zwischenspeichers (2 min). Umstellen vorerst nur in der DB.
 
 | Termin                             | Belegungs-Feed, «Blockiert» (nimmt Zeit weg) | «Verfügbar», Freigabefenster (gibt Zeit frei) |
 | ---------------------------------- | -------------------------------------------- | --------------------------------------------- |
@@ -106,6 +110,7 @@ Tests belegt. Grundsatz: Jeder Zweifelsfall führt zu weniger Slots.
 | «frei» (`TRANSP:TRANSPARENT`)      | blockiert trotzdem                           | zählt nicht                                   |
 | vorläufig (`STATUS:TENTATIVE`)     | blockiert                                    | zählt nicht                                   |
 | ganztägig                          | blockiert den ganzen Tag (00:00–24:00 lokal) | zählt nicht                                   |
+| abgelehnte Einladung (nur Google)  | blockiert trotzdem                           | zählt nicht                                   |
 | ohne Dauer (Start = Ende)          | zählt nicht                                  | zählt nicht                                   |
 | Google «Arbeitsort» (Büro/Zuhause) | zählt nicht                                  | zählt nicht                                   |
 

@@ -48,6 +48,12 @@ export class DrizzleSlotsRepository implements SlotsRepository {
         type: row.type,
         externalRef: row.externalRef,
         semantics: row.semantics,
+        options: {
+          tentative: row.countTentative,
+          allDay: row.countAllDay,
+          freeMarked: row.countFreeMarked,
+          declined: row.countDeclined,
+        },
       } satisfies CalendarSource,
     }))
 

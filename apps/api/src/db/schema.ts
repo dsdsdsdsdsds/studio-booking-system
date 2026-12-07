@@ -178,6 +178,14 @@ export const calendarSources = pgTable(
     externalRef: text('external_ref').notNull(),
     /** Whether events mean «occupied» or «release window»; only relevant for role `room`. */
     semantics: feedSemantics('semantics').notNull().default('busy'),
+    /**
+     * Whether doubtful kinds of events count in this calendar. `null` = safe default: they count
+     * where events take time away and do not count where events offer time.
+     */
+    countTentative: boolean('count_tentative'),
+    countAllDay: boolean('count_all_day'),
+    countFreeMarked: boolean('count_free_marked'),
+    countDeclined: boolean('count_declined'),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
     lastSyncError: text('last_sync_error'),
     createdAt: createdAt(),

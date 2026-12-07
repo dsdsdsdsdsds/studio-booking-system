@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { selectIntervals, sourceMeaning } from '../../src/calendar/events'
 import type { CalendarEvent } from '../../src/calendar/events'
+import type { CalendarEventOptions } from '../../src/calendar/provider'
 import { iv, wed, zh } from '../fixtures'
 
 const event = (
@@ -12,6 +13,7 @@ const event = (
   end: wed(endHour),
   allDay: false,
   transparent: false,
+  declined: false,
   status: 'confirmed',
   ...flags,
 })
@@ -62,5 +64,75 @@ describe('selectIntervals', () => {
     expect(selectIntervals(source, [event(9, 11)], iv(wed(10), wed(12)))).toEqual([
       iv(wed(9), wed(11)),
     ])
+  })
+
+  describe('options per calendar', () => {
+    const all: CalendarEvent[] = [...events, event(15, 16, { declined: true })]
+    const blocking = { role: 'own_blocked', semantics: 'busy' } as const
+    const offering = { role: 'own_availability', semantics: 'busy' } as const
+    const options: CalendarEventOptions = {
+      tentative: null,
+      allDay: null,
+      freeMarked: null,
+      declined: null,
+    }
+    const hours = (source: Parameters<typeof selectIntervals>[0]) =>
+      selectIntervals(source, all, range).map((i) => `${(i.start - wed(0)) / 3_600_000}`)
+
+    it('without options: everything blocks, including declined invitations', () => {
+      expect(hours(blocking)).toEqual(['0', '9', '11', '13', '15'])
+      expect(hours({ ...blocking, options })).toEqual(['0', '9', '11', '13', '15'])
+      expect(hours(offering)).toEqual(['9'])
+      expect(hours({ ...offering, options })).toEqual(['9'])
+    })
+
+    it('each kind of event can be switched off in a blocking calendar', () => {
+      expect(hours({ ...blocking, options: { ...options, allDay: false } })).toEqual([
+        '9',
+        '11',
+        '13',
+        '15',
+      ])
+      expect(hours({ ...blocking, options: { ...options, freeMarked: false } })).toEqual([
+        '0',
+        '9',
+        '13',
+        '15',
+      ])
+      expect(hours({ ...blocking, options: { ...options, tentative: false } })).toEqual([
+        '0',
+        '9',
+        '11',
+        '15',
+      ])
+      expect(hours({ ...blocking, options: { ...options, declined: false } })).toEqual([
+        '0',
+        '9',
+        '11',
+        '13',
+      ])
+    })
+
+    it('each kind of event can be switched on in a releasing calendar', () => {
+      expect(hours({ ...offering, options: { ...options, allDay: true } })).toEqual(['0', '9'])
+      expect(hours({ ...offering, options: { ...options, freeMarked: true } })).toEqual(['9', '11'])
+      expect(hours({ ...offering, options: { ...options, tentative: true } })).toEqual(['9', '13'])
+      expect(hours({ ...offering, options: { ...options, declined: true } })).toEqual(['9', '15'])
+    })
+
+    it('an event with several properties needs all of them to count', () => {
+      const allDayFree = [{ ...event(0, 24), allDay: true, transparent: true }]
+      const only = (o: Partial<CalendarEventOptions>) =>
+        selectIntervals({ ...blocking, options: { ...options, ...o } }, allDayFree, range).length
+      expect(only({})).toBe(1)
+      expect(only({ freeMarked: false })).toBe(0)
+      expect(only({ allDay: false })).toBe(0)
+    })
+
+    it('cancelled events never count, whatever the options', () => {
+      const cancelled = [event(9, 10, { status: 'cancelled' })]
+      const everything = { tentative: true, allDay: true, freeMarked: true, declined: true }
+      expect(selectIntervals({ ...blocking, options: everything }, cancelled, range)).toEqual([])
+    })
   })
 })

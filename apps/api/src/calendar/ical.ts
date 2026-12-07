@@ -264,7 +264,8 @@ export function expandIcalFeed(text: string, timezone: string, range: Interval):
     const events: CalendarEvent[] = []
     const push = (shape: EventShape, start: EpochMs, end: EpochMs) => {
       const { allDay, transparent, status } = shape
-      events.push({ start, end, allDay, transparent, status })
+      // Whose calendar a feed is cannot be told from the feed, so «declined» is never known.
+      events.push({ start, end, allDay, transparent, declined: false, status })
     }
     for (const event of masters) {
       const shape = readShape(event, times)

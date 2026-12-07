@@ -49,7 +49,9 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
       Kalender-ID) über `events.list` (`singleEvents=true`, paginiert). Dienstkonto ohne SDK: JWT
       (RS256, `node:crypto`) → Access-Token, Scope `calendar.readonly`.
     - `events.ts` – `selectIntervals`: **eine** Stelle entscheidet für beide Provider, welche
-      Termine zählen (abgesagt, «frei», vorläufig, ganztägig; siehe `docs/offene-fragen.md`).
+      Termine zählen (abgesagt, «frei», vorläufig, ganztägig, abgelehnt). Vorsichtige Standards,
+      je Kalender umstellbar (`calendar_sources.count_*`, `null` = Standard; siehe
+      `docs/offene-fragen.md`).
     - `caching.ts` – `CachingCalendarProvider`: verteilt nach `type`, Zwischenspeicher je Quelle
       (Standard 2 min, lädt jeweils jetzt … +43 Tage). Schlägt ein Abruf fehl, bleibt der letzte
       gute Stand mit **ursprünglichem** `fetchedAt` – der Core verwirft ihn nach 1 h. Führt
@@ -144,8 +146,11 @@ Kalender.
   `0001_closed_frank_castle.sql`), «Verfügbar»-Kalender ohne Standort gelten für alle Standorte.
   Offene Anfragen blockieren nicht mehr (`settings.pending_requests_block`, Standard `false`,
   Migration `0002_little_strong_guy.sql`).
+- Optionen je Kalender: `count_tentative`, `count_all_day`, `count_free_marked`, `count_declined`
+  (Migration `0003_fast_nebula.sql`). Google liefert dafür neu den Antwortstatus der Teilnehmer
+  (ohne Namen). Alle vier Migrationen gegen lokales Postgres angewendet (bestehende und leere DB).
   Umschalten vorerst nur direkt in der DB. Gegen lokales Postgres geprüft.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 67 Tests, api 106).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 67 Tests, api 112).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -158,6 +163,5 @@ Kalender.
 - Schemaänderungen: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
-README «Kalender anbinden»), Kalenderquellen erfassen, Optionen je Kalender (vorläufige,
-ganztägige, abgelehnte Termine; Frage 15/18), «Anfrage absenden», E-Mails mit signierten
+README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), «Anfrage absenden», E-Mails mit signierten
 Links, QR-Rechnung, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–18).

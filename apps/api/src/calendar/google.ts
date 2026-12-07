@@ -26,6 +26,9 @@ const eventsPage = z.object({
         eventType: z.string().optional(),
         start: eventTime.optional(),
         end: eventTime.optional(),
+        attendees: z
+          .array(z.object({ self: z.boolean().optional(), responseStatus: z.string().optional() }))
+          .optional(),
       }),
     )
     .default([]),
@@ -62,6 +65,7 @@ function toCalendarEvent(event: GoogleEvent, timezone: string): CalendarEvent | 
     end: toInstant(event.end, timezone),
     allDay: event.start?.date !== undefined,
     transparent: event.transparency === 'transparent',
+    declined: (event.attendees ?? []).some((a) => a.self && a.responseStatus === 'declined'),
     status: event.status === 'tentative' ? 'tentative' : 'confirmed',
   }
 }
@@ -103,7 +107,8 @@ export class GoogleCalendarProvider implements CalendarProvider {
         timeMin: new Date(range.start).toISOString(),
         timeMax: new Date(range.end).toISOString(),
         maxResults: String(PAGE_SIZE),
-        fields: 'nextPageToken,items(status,transparency,eventType,start,end)',
+        fields:
+          'nextPageToken,items(status,transparency,eventType,start,end,attendees(self,responseStatus))',
       })
       if (pageToken !== undefined) params.set('pageToken', pageToken)
       const response = await fetchText(

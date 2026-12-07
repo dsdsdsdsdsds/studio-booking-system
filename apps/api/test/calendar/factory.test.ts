@@ -62,6 +62,8 @@ describe('createCalendarProvider', () => {
     expect(google.events.map(local)).toEqual([
       '2026-12-10 00:00 – 2026-12-11 00:00',
       '2026-12-11 15:00–16:30',
+      '2026-12-12 10:00–11:00',
+      '2026-12-12 14:00–15:00',
     ])
     const ical = await calendar.getFeed(icalSource, range)
     expect(ical.ok).toBe(true)

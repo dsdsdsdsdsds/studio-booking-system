@@ -207,13 +207,31 @@ describe('GoogleCalendarProvider', () => {
       '2026-12-09 13:00–14:00', // tentative, 12:00Z
       '2026-12-10 00:00 – 2026-12-11 00:00', // all-day
       '2026-12-11 15:00–16:30',
+      '2026-12-12 10:00–11:00', // invitation declined by the calendar owner: blocks by default
+      '2026-12-12 14:00–15:00',
     ])
+    expect(first.get('fields')).toContain('attendees(self,responseStatus)')
+    // Titles, descriptions and names of attendees are never requested.
+    expect(first.get('fields')).not.toMatch(/summary|description|email|displayName/)
+  })
+
+  it('can ignore invitations the calendar owner declined', async () => {
+    const { google } = provider(pages)
+    const options = { tentative: null, allDay: null, freeMarked: null, declined: false }
+    const feed = await google.getFeed(googleSource({ role: 'own_blocked', options }), range)
+    const saturday = feed.events.map(local).filter((e) => e.startsWith('2026-12-12'))
+    // Only the invitation declined by someone else is left.
+    expect(saturday).toEqual(['2026-12-12 14:00–15:00'])
   })
 
   it('treats «free», tentative and all-day events like the iCal provider', async () => {
     const { google } = provider(pages)
     const feed = await google.getFeed(googleSource({ role: 'own_availability' }), range)
-    expect(feed.events.map(local)).toEqual(['2026-12-09 09:00–10:00', '2026-12-11 15:00–16:30'])
+    expect(feed.events.map(local)).toEqual([
+      '2026-12-09 09:00–10:00',
+      '2026-12-11 15:00–16:30',
+      '2026-12-12 14:00–15:00', // the declined invitation at 10:00 offers no time
+    ])
   })
 
   it('returns an empty feed for a calendar without events', async () => {
@@ -310,7 +328,7 @@ describe('GoogleCalendarProvider', () => {
       }),
     })
     const feed = await google.getFeed(googleSource(), range)
-    expect(feed.events).toHaveLength(5)
+    expect(feed.events).toHaveLength(7)
     expect(http.calls.map((c) => c.method)).toEqual(['POST', 'GET', 'GET'])
     expect(http.calls[1]?.headers.authorization).toBe('Bearer token-1')
   })

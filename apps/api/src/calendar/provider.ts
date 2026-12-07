@@ -2,6 +2,21 @@ import type { EpochMs, FeedSemantics, FeedSnapshot, Interval } from '@studio-boo
 
 export type CalendarSourceRole = 'room' | 'own_availability' | 'own_blocked'
 
+/**
+ * Which doubtful kinds of events count in a calendar. `null` = safe default: they count where
+ * events take time away (occupancy, «blocked») and do not count where events offer time.
+ */
+export interface CalendarEventOptions {
+  /** Unconfirmed events (`STATUS:TENTATIVE`). */
+  tentative: boolean | null
+  /** Events without a time of day. */
+  allDay: boolean | null
+  /** Events marked as «free» (`TRANSP:TRANSPARENT`). */
+  freeMarked: boolean | null
+  /** Invitations the calendar owner declined (Google only; unknown for iCal feeds). */
+  declined: boolean | null
+}
+
 /** A configured calendar (row of `calendar_sources`). */
 export interface CalendarSource {
   id: string
@@ -11,6 +26,8 @@ export interface CalendarSource {
   /** Google calendar ID or iCal URL. Treat as a secret: never log it. */
   externalRef: string
   semantics: FeedSemantics
+  /** Omitted = safe defaults for every kind of event. */
+  options?: CalendarEventOptions
 }
 
 /**

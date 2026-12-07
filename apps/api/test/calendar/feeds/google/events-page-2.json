@@ -4,20 +4,68 @@
   "items": [
     {
       "status": "confirmed",
-      "start": { "date": "2026-12-10" },
-      "end": { "date": "2026-12-11" }
+      "start": {
+        "date": "2026-12-10"
+      },
+      "end": {
+        "date": "2026-12-11"
+      }
     },
     {
       "status": "confirmed",
       "eventType": "workingLocation",
       "transparency": "transparent",
-      "start": { "date": "2026-12-11" },
-      "end": { "date": "2026-12-12" }
+      "start": {
+        "date": "2026-12-11"
+      },
+      "end": {
+        "date": "2026-12-12"
+      }
     },
     {
       "status": "confirmed",
-      "start": { "dateTime": "2026-12-11T15:00:00+01:00" },
-      "end": { "dateTime": "2026-12-11T16:30:00+01:00" }
+      "start": {
+        "dateTime": "2026-12-11T15:00:00+01:00"
+      },
+      "end": {
+        "dateTime": "2026-12-11T16:30:00+01:00"
+      }
+    },
+    {
+      "status": "confirmed",
+      "start": {
+        "dateTime": "2026-12-12T10:00:00+01:00"
+      },
+      "end": {
+        "dateTime": "2026-12-12T11:00:00+01:00"
+      },
+      "attendees": [
+        {
+          "responseStatus": "accepted"
+        },
+        {
+          "self": true,
+          "responseStatus": "declined"
+        }
+      ]
+    },
+    {
+      "status": "confirmed",
+      "start": {
+        "dateTime": "2026-12-12T14:00:00+01:00"
+      },
+      "end": {
+        "dateTime": "2026-12-12T15:00:00+01:00"
+      },
+      "attendees": [
+        {
+          "responseStatus": "declined"
+        },
+        {
+          "self": true,
+          "responseStatus": "accepted"
+        }
+      ]
     }
   ]
 }

@@ -8,6 +8,8 @@ export interface CalendarEvent {
   allDay: boolean
   /** Marked as «free» (`TRANSP:TRANSPARENT` / `transparency: transparent`). */
   transparent: boolean
+  /** The owner of the calendar declined the invitation (only known for Google calendars). */
+  declined: boolean
   status: 'confirmed' | 'tentative' | 'cancelled'
 }
 
@@ -22,26 +24,38 @@ export function sourceMeaning(source: Pick<CalendarSource, 'role' | 'semantics'>
 }
 
 /**
- * Decides which events count, shared by all providers. Every doubtful case is resolved towards
- * fewer slots (safety principle; assumptions are listed in docs/offene-fragen.md):
+ * Decides which events count, shared by all providers. By default every doubtful case is
+ * resolved towards fewer slots (safety principle; see docs/offene-fragen.md):
  *
  * - Cancelled events never count.
  * - Where events take time away (`busy`), everything else counts: all-day events block the
- *   whole day, tentative events block, and so do events marked as «free».
- * - Where events offer time (`free`), all-day, tentative and «free»-marked events are ignored.
+ *   whole day; tentative events, events marked as «free» and declined invitations block too.
+ * - Where events offer time (`free`), all-day, tentative, «free»-marked and declined events
+ *   are ignored.
+ *
+ * Each of these four kinds can be switched per calendar with `source.options`; an event that is
+ * of several kinds (e.g. all-day and «free») counts only if all of them count.
  *
  * Returns the intervals overlapping `range`, sorted by start.
  */
 export function selectIntervals(
-  source: Pick<CalendarSource, 'role' | 'semantics'>,
+  source: Pick<CalendarSource, 'role' | 'semantics' | 'options'>,
   events: readonly CalendarEvent[],
   range: Interval,
 ): Interval[] {
-  const offersTime = sourceMeaning(source) === 'free'
+  const byDefault = sourceMeaning(source) === 'busy'
+  const { options } = source
+  const counts = (isOfKind: boolean, option: boolean | null | undefined) =>
+    !isOfKind || (option ?? byDefault)
   return events
     .filter((event) => {
       if (event.status === 'cancelled' || event.end <= event.start) return false
-      if (offersTime && (event.allDay || event.transparent || event.status === 'tentative')) {
+      if (
+        !counts(event.allDay, options?.allDay) ||
+        !counts(event.transparent, options?.freeMarked) ||
+        !counts(event.status === 'tentative', options?.tentative) ||
+        !counts(event.declined, options?.declined)
+      ) {
         return false
       }
       return event.end > range.start && event.start < range.end
