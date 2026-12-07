@@ -1,9 +1,11 @@
 import type { Commitment, EpochMs, Interval } from '@studio-booking/core'
+import type { MailOutbox, OutboxRecord } from '../mail/outbox'
 import { toCommitment } from './repository'
 import type {
   ChangeStatusResult,
   ConflictGuard,
   CreateRequestResult,
+  MailKind,
   NewRequest,
   RequestRecord,
   RequestStatus,
@@ -21,9 +23,10 @@ export interface RequestEventRecord {
 }
 
 /** Requests kept in memory – for tests. Mirrors the checks of the Postgres implementation. */
-export class InMemoryRequestsRepository implements RequestsRepository {
+export class InMemoryRequestsRepository implements RequestsRepository, MailOutbox {
   readonly requests: RequestRecord[] = []
   readonly events: RequestEventRecord[] = []
+  readonly outbox: OutboxRecord[] = []
   private nextId = 1
   /** Time of the last status change per request (`updated_at` in Postgres). */
   private readonly lastChange = new Map<string, EpochMs>()
@@ -46,6 +49,53 @@ export class InMemoryRequestsRepository implements RequestsRepository {
     return !guard || guard.isFree(this.commitments(tenantId, guard.range, excludeId))
   }
 
+  private enqueue(request: RequestRecord, kinds: MailKind[] | undefined, at: EpochMs): void {
+    for (const kind of kinds ?? []) {
+      this.outbox.push({
+        id: `mail-${this.outbox.length + 1}`,
+        tenantId: request.tenantId,
+        requestId: request.id,
+        kind,
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: at,
+        lastError: null,
+      })
+    }
+  }
+
+  async listDue(tenantId: string, now: EpochMs, limit: number): Promise<OutboxRecord[]> {
+    return this.outbox
+      .filter((m) => m.tenantId === tenantId && m.status === 'pending' && m.nextAttemptAt <= now)
+      .slice(0, limit)
+      .map((m) => ({ ...m }))
+  }
+
+  async markSent(tenantId: string, id: string): Promise<void> {
+    const mail = this.outbox.find((m) => m.tenantId === tenantId && m.id === id)
+    if (mail) mail.status = 'sent'
+  }
+
+  async markFailed(
+    tenantId: string,
+    id: string,
+    error: string,
+    retryAt: EpochMs | null,
+  ): Promise<void> {
+    const mail = this.outbox.find((m) => m.tenantId === tenantId && m.id === id)
+    if (!mail) return
+    mail.attempts++
+    mail.lastError = error
+    if (retryAt === null) mail.status = 'failed'
+    else mail.nextAttemptAt = retryAt
+  }
+
+  async lastStatusNote(tenantId: string, id: string): Promise<string | null> {
+    const request = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
+    if (!request) return null
+    return this.events.filter((e) => e.requestId === id).at(-1)?.note ?? null
+  }
+
   async findOpenDuplicate(
     tenantId: string,
     key: { locationId: string; offerId: string; startsAt: EpochMs; customerEmail: string },
@@ -66,6 +116,7 @@ export class InMemoryRequestsRepository implements RequestsRepository {
   async createRequest(
     request: NewRequest,
     guard: ConflictGuard | null,
+    notify?: MailKind[],
   ): Promise<CreateRequestResult> {
     if (!this.passes(request.tenantId, guard)) return { ok: false, reason: 'conflict' }
     if (
@@ -83,6 +134,7 @@ export class InMemoryRequestsRepository implements RequestsRepository {
     }
     this.lastChange.set(stored.id, request.createdAt)
     this.requests.push(stored)
+    this.enqueue(stored, notify, request.createdAt)
     this.events.push({
       requestId: stored.id,
       fromStatus: null,
@@ -109,6 +161,7 @@ export class InMemoryRequestsRepository implements RequestsRepository {
     if (!this.passes(tenantId, change.guard, id)) return { ok: false, reason: 'conflict' }
     request.status = change.to
     this.lastChange.set(id, change.at)
+    this.enqueue(request, change.notify, change.at)
     this.events.push({
       requestId: id,
       fromStatus: change.from,
@@ -119,7 +172,11 @@ export class InMemoryRequestsRepository implements RequestsRepository {
     return { ok: true, request: { ...request } }
   }
 
-  async expireOpenRequests(tenantId: string, now: EpochMs): Promise<RequestRecord[]> {
+  async expireOpenRequests(
+    tenantId: string,
+    now: EpochMs,
+    notify?: MailKind[],
+  ): Promise<RequestRecord[]> {
     const due = this.requests.filter(
       (r) =>
         r.tenantId === tenantId &&
@@ -130,6 +187,7 @@ export class InMemoryRequestsRepository implements RequestsRepository {
     for (const request of due) {
       request.status = 'expired'
       this.lastChange.set(request.id, now)
+      this.enqueue(request, notify, now)
       this.events.push({
         requestId: request.id,
         fromStatus: 'requested',

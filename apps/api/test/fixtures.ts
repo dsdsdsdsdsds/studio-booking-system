@@ -51,6 +51,7 @@ const openingHours: OpeningHours[] = ([1, 2, 3, 4, 5, 6, 7] as const).map((weekd
 export function tenantConfig(): TenantConfig {
   return {
     tenantId: 'tenant-1',
+    tenantName: 'Pilates Beispiel',
     timezone: TZ,
     settings: DEFAULT_SETTINGS,
     requestExpiryHours: 24,
@@ -95,13 +96,26 @@ export function tenantConfig(): TenantConfig {
         studios: [
           {
             id: 'mojo',
+            name: 'Studio Mojo',
+            address: 'Musterstrasse 1, 6300 Zug',
+            bookingPortalUrl: 'https://portal.example.test/mojo',
             priority: 1,
             areaDescription: '5 Gehminuten vom Bahnhof Zug',
             openingHours,
             paymentRoute: 'direct',
             rooms: [
-              { id: 'mojo-1', priority: 1, calendarSource: source('feed-mojo-1', 'room') },
-              { id: 'mojo-2', priority: 2, calendarSource: source('feed-mojo-2', 'room') },
+              {
+                id: 'mojo-1',
+                name: 'Raum 1',
+                priority: 1,
+                calendarSource: source('feed-mojo-1', 'room'),
+              },
+              {
+                id: 'mojo-2',
+                name: 'Raum 2',
+                priority: 2,
+                calendarSource: source('feed-mojo-2', 'room'),
+              },
             ],
           },
         ],
@@ -116,11 +130,21 @@ export function tenantConfig(): TenantConfig {
         studios: [
           {
             id: 'xoxo',
+            name: 'Studio xoxo',
+            address: null,
+            bookingPortalUrl: null,
             priority: 1,
             areaDescription: null,
             openingHours,
             paymentRoute: 'direct',
-            rooms: [{ id: 'xoxo-1', priority: 1, calendarSource: source('feed-xoxo-1', 'room') }],
+            rooms: [
+              {
+                id: 'xoxo-1',
+                name: 'Raum 1',
+                priority: 1,
+                calendarSource: source('feed-xoxo-1', 'room'),
+              },
+            ],
           },
         ],
       },

@@ -1,9 +1,10 @@
 import type { EpochMs } from '@studio-booking/core'
-import { and, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm'
 import type {
   ChangeStatusResult,
   ConflictGuard,
   CreateRequestResult,
+  MailKind,
   NewRequest,
   RequestRecord,
   RequestsRepository,
@@ -13,7 +14,7 @@ import type {
 import type { Db } from './client'
 import { selectCommitments } from './commitments'
 import type { Executor } from './commitments'
-import { requestEvents, requests } from './schema'
+import { mailOutbox, requestEvents, requests } from './schema'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const UNIQUE_VIOLATION = '23505'
@@ -72,6 +73,23 @@ async function passes(
   return guard.isFree(await selectCommitments(tx, tenantId, guard.range, excludeRequestId))
 }
 
+async function enqueue(
+  tx: Executor,
+  tenantId: string,
+  requestIds: string[],
+  kinds: MailKind[] | undefined,
+  at: Date,
+): Promise<void> {
+  if (!kinds || kinds.length === 0 || requestIds.length === 0) return
+  await tx
+    .insert(mailOutbox)
+    .values(
+      requestIds.flatMap((requestId) =>
+        kinds.map((kind) => ({ tenantId, requestId, kind, nextAttemptAt: at, createdAt: at })),
+      ),
+    )
+}
+
 /** Requests in Postgres. Every query filters by `tenant_id`. */
 export class DrizzleRequestsRepository implements RequestsRepository {
   constructor(private readonly db: Db) {}
@@ -100,6 +118,7 @@ export class DrizzleRequestsRepository implements RequestsRepository {
   async createRequest(
     request: NewRequest,
     guard: ConflictGuard | null,
+    notify?: MailKind[],
   ): Promise<CreateRequestResult> {
     try {
       return await this.db.transaction(async (tx): Promise<CreateRequestResult> => {
@@ -138,6 +157,7 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           toStatus: 'requested',
           createdAt,
         })
+        await enqueue(tx, request.tenantId, [row.id], notify, createdAt)
         return { ok: true, request: toRecord(row) }
       })
     } catch (error) {
@@ -188,11 +208,16 @@ export class DrizzleRequestsRepository implements RequestsRepository {
         note: change.note ?? null,
         createdAt: at,
       })
+      await enqueue(tx, tenantId, [id], change.notify, at)
       return { ok: true, request: toRecord(row) }
     })
   }
 
-  async expireOpenRequests(tenantId: string, now: EpochMs): Promise<RequestRecord[]> {
+  async expireOpenRequests(
+    tenantId: string,
+    now: EpochMs,
+    notify?: MailKind[],
+  ): Promise<RequestRecord[]> {
     return this.db.transaction(async (tx) => {
       const at = new Date(now)
       const rows = await tx
@@ -218,8 +243,26 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           })),
         )
       }
+      await enqueue(
+        tx,
+        tenantId,
+        rows.map((row) => row.id),
+        notify,
+        at,
+      )
       return rows.map(toRecord)
     })
+  }
+
+  async lastStatusNote(tenantId: string, id: string): Promise<string | null> {
+    if (!UUID.test(id)) return null
+    const [event] = await this.db
+      .select({ note: requestEvents.note })
+      .from(requestEvents)
+      .where(and(eq(requestEvents.tenantId, tenantId), eq(requestEvents.requestId, id)))
+      .orderBy(desc(requestEvents.createdAt), desc(requestEvents.id))
+      .limit(1)
+    return event?.note ?? null
   }
 
   async markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null> {

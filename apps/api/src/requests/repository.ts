@@ -3,6 +3,14 @@ import type { Commitment, EpochMs, Interval } from '@studio-booking/core'
 export type RequestStatus =
   'requested' | 'confirmed' | 'declined' | 'alternative_proposed' | 'expired' | 'cancelled'
 
+/** E-mails triggered by a request; queued together with the change that triggers them. */
+export type MailKind =
+  | 'request_received_customer'
+  | 'request_received_operator'
+  | 'request_confirmed_customer'
+  | 'request_declined_customer'
+  | 'request_expired_customer'
+
 export type PaymentStatus = 'not_applicable' | 'open' | 'paid'
 
 /** A stored request. Contact data belongs to the request; there is no customer base. */
@@ -66,6 +74,8 @@ export interface StatusChange {
   note?: string
   /** Commitments are loaded without the request itself. */
   guard?: ConflictGuard
+  /** E-mails to queue together with the change. */
+  notify?: MailKind[]
 }
 
 export type ChangeStatusResult =
@@ -80,12 +90,18 @@ export interface RequestsRepository {
     key: { locationId: string; offerId: string; startsAt: EpochMs; customerEmail: string },
   ): Promise<RequestRecord | null>
   /** Stores the request with status `requested` and logs the status. */
-  createRequest(request: NewRequest, guard: ConflictGuard | null): Promise<CreateRequestResult>
+  createRequest(
+    request: NewRequest,
+    guard: ConflictGuard | null,
+    notify?: MailKind[],
+  ): Promise<CreateRequestResult>
   findRequest(tenantId: string, id: string): Promise<RequestRecord | null>
   /** Changes the status if it is still `change.from`, and logs the change. */
   changeStatus(tenantId: string, id: string, change: StatusChange): Promise<ChangeStatusResult>
   /** Sets open requests whose deadline has passed to `expired`; returns them. */
-  expireOpenRequests(tenantId: string, now: EpochMs): Promise<RequestRecord[]>
+  expireOpenRequests(tenantId: string, now: EpochMs, notify?: MailKind[]): Promise<RequestRecord[]>
+  /** Note of the most recent status change (e.g. the message given when declining). */
+  lastStatusNote(tenantId: string, id: string): Promise<string | null>
   /** Marks a confirmed appointment as paid (only from `open`). */
   markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null>
   /**

@@ -51,6 +51,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
 
     return {
       tenantId,
+      tenantName: tenant.name,
       timezone: rules.timezone,
       settings: {
         availabilityMode: rules.availabilityMode,
@@ -90,6 +91,9 @@ export class DrizzleSlotsRepository implements SlotsRepository {
           .filter((studio) => studio.locationId === location.id)
           .map((studio) => ({
             id: studio.id,
+            name: studio.name,
+            address: studio.address,
+            bookingPortalUrl: studio.bookingPortalUrl,
             priority: studio.priority,
             areaDescription: studio.areaDescription,
             openingHours: studio.openingHours,
@@ -98,6 +102,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
               .filter((room) => room.studioId === studio.id)
               .map((room) => ({
                 id: room.id,
+                name: room.name,
                 priority: room.priority,
                 calendarSource:
                   sources.find((s) => s.row.role === 'room' && s.row.roomId === room.id)?.source ??

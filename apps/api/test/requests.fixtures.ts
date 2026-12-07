@@ -1,10 +1,20 @@
 import type { EpochMs, FeedSnapshot } from '@studio-booking/core'
 import { InMemoryCalendarProvider } from '../src/calendar/in-memory'
+import type { MailDeps } from '../src/mail/delivery'
+import { InMemoryMailer } from '../src/mail/mailer'
+import type { MailSettings } from '../src/mail/templates'
 import { InMemoryRequestsRepository } from '../src/requests/in-memory-repository'
 import type { RequestsServiceDeps, SubmitRequestInput } from '../src/requests/service'
 import { InMemorySlotsRepository } from '../src/slots/in-memory-repository'
 import type { TenantConfig } from '../src/slots/repository'
 import { NOW, defaultFeeds, tenantConfig, wed } from './fixtures'
+
+export const LINK_SECRET = 'test-secret-test-secret-test-secret-1234'
+export const MAIL_SETTINGS: MailSettings = {
+  operatorEmail: 'trainerin@example.test',
+  publicApiUrl: 'https://api.example.test/',
+  bookingPageUrl: 'https://www.example.test/termin',
+}
 
 /** Service dependencies whose slots react to stored requests, with a controllable clock. */
 export function requestDeps(
@@ -21,7 +31,15 @@ export function requestDeps(
     requests,
     generateReference: () => `A-TEST${++counter}`,
   }
-  return { deps, requests, clock, config }
+  const mailer = new InMemoryMailer()
+  const mailDeps: MailDeps = {
+    ...deps,
+    outbox: requests,
+    mailer,
+    mail: MAIL_SETTINGS,
+    linkSecret: LINK_SECRET,
+  }
+  return { deps, requests, clock, config, mailer, mailDeps }
 }
 
 /** Open requests hold their slot (optional rule). */

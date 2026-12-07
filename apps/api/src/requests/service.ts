@@ -174,6 +174,7 @@ export async function submitRequest(
         createdAt: now,
       },
       guard,
+      ['request_received_customer', 'request_received_operator'],
     )
     if (result.ok) return receipt(result.request, location, offer, true)
     if (result.reason === 'conflict') {
@@ -223,6 +224,7 @@ export async function confirmRequest(
     to: 'confirmed',
     at: now,
     guard: conflictGuard(candidate, now, config.settings),
+    notify: ['request_confirmed_customer'],
   })
   if (result.ok) return result.request
   if (result.reason === 'conflict') {
@@ -243,6 +245,7 @@ export async function declineRequest(
     to: 'declined',
     at: deps.now(),
     ...(input.reason ? { note: input.reason } : {}),
+    notify: ['request_declined_customer'],
   })
   if (result.ok) return result.request
   if (result.reason === 'not_found') throw new RequestError('not_found', 'Unknown request')
@@ -255,7 +258,7 @@ export async function expireRequests(
   tenantSlug: string,
 ): Promise<RequestRecord[]> {
   const config = await loadConfig(deps, tenantSlug)
-  return deps.requests.expireOpenRequests(config.tenantId, deps.now())
+  return deps.requests.expireOpenRequests(config.tenantId, deps.now(), ['request_expired_customer'])
 }
 
 /** Marks a confirmed appointment as paid; afterwards its contact data falls under the retention. */

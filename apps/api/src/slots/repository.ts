@@ -13,6 +13,7 @@ export interface OfferConfig {
 
 export interface RoomConfig {
   id: string
+  name: string
   priority: number
   /** `null` = no calendar connected yet; the room counts as occupied. */
   calendarSource: CalendarSource | null
@@ -20,6 +21,12 @@ export interface RoomConfig {
 
 export interface StudioConfig {
   id: string
+  /** Internal and for the confirmation only – never part of public answers before that (K8). */
+  name: string
+  /** Exact address; only ever shown in the confirmation (K8). */
+  address: string | null
+  /** Where the operator books the room herself. */
+  bookingPortalUrl: string | null
   priority: number
   /** Approximate location shown before the confirmation (K8); never the address. */
   areaDescription: string | null
@@ -43,6 +50,8 @@ export interface LocationConfig {
 /** Everything the slot calculation needs to know about one tenant. */
 export interface TenantConfig {
   tenantId: string
+  /** Name of the business, used to sign e-mails. */
+  tenantName: string
   timezone: string
   settings: AvailabilitySettings
   /** An unanswered request expires after this many hours (answer deadline for the customer). */

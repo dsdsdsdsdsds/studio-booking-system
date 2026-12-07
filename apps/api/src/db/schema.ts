@@ -43,6 +43,15 @@ export const requestStatus = pgEnum('request_status', [
   'expired',
   'cancelled',
 ])
+/** E-mails triggered by a request (Pflichtenheft, section 10). */
+export const mailKind = pgEnum('mail_kind', [
+  'request_received_customer',
+  'request_received_operator',
+  'request_confirmed_customer',
+  'request_declined_customer',
+  'request_expired_customer',
+])
+export const mailStatus = pgEnum('mail_status', ['pending', 'sent', 'failed'])
 /** `not_applicable` = paid via the studio, no payment status kept here. */
 export const paymentStatus = pgEnum('payment_status', ['not_applicable', 'open', 'paid'])
 
@@ -257,4 +266,29 @@ export const requestEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('request_events_tenant_request_idx').on(t.tenantId, t.requestId)],
+)
+
+/**
+ * E-mails still to be sent. A row is written in the same transaction as the status change that
+ * triggers it, so no e-mail is lost if sending fails; the text is rendered when it is sent, so
+ * the outbox itself holds no personal data.
+ */
+export const mailOutbox = pgTable(
+  'mail_outbox',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    requestId: uuid('request_id')
+      .notNull()
+      .references(() => requests.id, { onDelete: 'cascade' }),
+    kind: mailKind('kind').notNull(),
+    status: mailStatus('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull(),
+    /** Short technical reason of the last failure; never an address or message text. */
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+  },
+  (t) => [index('mail_outbox_tenant_status_next_idx').on(t.tenantId, t.status, t.nextAttemptAt)],
 )
