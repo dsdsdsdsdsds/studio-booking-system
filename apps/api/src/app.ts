@@ -1,7 +1,10 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import type { AdminRepository } from './admin/repository'
+import type { Mailer } from './mail/mailer'
 import { actionsRoute } from './routes/actions'
 import type { ActionsRouteOptions } from './routes/actions'
+import { adminRoute } from './routes/admin'
 import { configRoute } from './routes/config'
 import { customerRoute } from './routes/customer'
 import { assistantGuideRoute, openApiRoute } from './routes/docs'
@@ -13,6 +16,8 @@ import type { SlotsRouteOptions } from './routes/slots'
 export interface AppOptions extends SlotsRouteOptions, RequestsRouteOptions, ActionsRouteOptions {
   /** Origins allowed to call the API from the browser (the statically generated website). */
   corsOrigins?: string[]
+  /** Settings pages for the operator; left out, there are none. */
+  admin?: { repository: AdminRepository; mailer: Mailer }
 }
 
 export function createApp(options: AppOptions) {
@@ -31,6 +36,13 @@ export function createApp(options: AppOptions) {
   app.route('/a', actionsRoute(options))
   // The customer's own page (accept an alternative, cancel), also behind a signed link.
   app.route('/r', customerRoute(options))
+  // Settings for the operator, behind a login link sent to her own address.
+  if (options.admin) {
+    app.route(
+      '/admin',
+      adminRoute({ ...options, admin: options.admin.repository, mailer: options.admin.mailer }),
+    )
+  }
 
   app.onError((error, c) => {
     console.error(error)

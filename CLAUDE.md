@@ -53,7 +53,8 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
       je Kalender umstellbar (`calendar_sources.count_*`, `null` = Standard; siehe
       `docs/offene-fragen.md`).
     - `caching.ts` – `CachingCalendarProvider`: verteilt nach `type`, Zwischenspeicher je Quelle
-      (Standard 2 min, lädt jeweils jetzt … +43 Tage). Schlägt ein Abruf fehl, bleibt der letzte
+      (Standard 2 min, lädt jeweils jetzt … +43 Tage; der Schlüssel enthält Typ, Link/ID,
+      Semantik und Optionen – eine geänderte Quelle wird nie aus altem Stand bedient). Schlägt ein Abruf fehl, bleibt der letzte
       gute Stand mit **ursprünglichem** `fetchedAt` – der Core verwirft ihn nach 1 h. Führt
       `last_synced_at`/`last_sync_error` über `CalendarSyncRecorder` nach.
     - `factory.ts` – `createCalendarProvider`: `live` / `fixture` / sonst «alles unerreichbar».
@@ -114,6 +115,15 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     Stornieren und «bezahlt» Markieren, `/a/:token/alternatives` zum Vorschlagen anderer Zeiten.
     `GET|POST /r/:token` (`customer.ts`): Seite des Kunden – Vorschlag annehmen, Anfrage
     zurückziehen, Termin absagen; Studio und Adresse erst bei bestätigtem Termin.
+    `/admin` (`admin.ts`, nur wenn `createApp` ein `admin` bekommt): Einstellungen der Betreiberin
+    – Sprache/Links, Zahlungsempfänger/MWST, Regeln, Kalender (inkl. Sync-Status A8 und «Jetzt
+    lesen»). Anmeldung per Link an `OPERATOR_EMAIL` (`l1.…`, 15 min, einmal benutzbar, GET zeigt
+    nur einen Knopf), danach Sitzung als signiertes Cookie (`s1.…`, 7 Tage, `HttpOnly`,
+    `SameSite=Strict`, Pfad `/admin`). Formulare nur von der eigenen Seite: geprüft wird
+    `Sec-Fetch-Site`, `Origin` nur als Rückfall (wegen `no-referrer` senden die Seiten
+    `Origin: null`). Validierung in `src/admin/forms.ts`, Speicher `AdminRepository`
+    (`src/admin/`, Postgres: `db/admin-repository.ts`). Kalender-Link/-ID wird nie vollständig
+    angezeigt oder ins Formular zurückgeschrieben.
     Gemeinsames Layout in `pages.ts`. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
     (POST, danach Redirect). Seite mit `no-store`, `no-referrer`, strikter CSP, ohne CORS.
   - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`,
@@ -190,8 +200,8 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
 - **Mehrsprachig, Englisch ist Standard**, Deutsch die erste Erweiterung (Entscheid 2026-12-07).
   Kein sichtbarer Text steht fest im Code ausserhalb der Wörterbücher: Formular
   `packages/widget/src/messages.ts`, E-Mails `apps/api/src/mail/templates.ts` (`TEXTS`), Seiten der
-  Betreiberin `apps/api/src/routes/actions.ts` und des Kunden `routes/customer.ts` (je `TEXTS`).
-  Neue Sprache = Eintrag in diesen vieren
+  Betreiberin `apps/api/src/routes/actions.ts`, des Kunden `routes/customer.ts` und der
+  Einstellungen `routes/admin.ts` (je `TEXTS`). Neue Sprache = Eintrag in diesen fünf
   plus `LOCALES` (API: `src/i18n/locale.ts`, Enum `locale` im Schema). Deutsch: Du-Form,
   Schweizer Schreibweise («ss» statt «ß»). Jeder neue Text braucht beide Sprachen.
 - Prettier: keine Semikolons, einfache Anführungszeichen, 100 Zeichen. ESLint flat config.
@@ -268,9 +278,15 @@ Kalender.
   Betreiberin zeigt die Zahlungsreferenz.
 - Erinnerung vor Ablauf (A6) gebaut (Migration `0012_brainy_mimic.sql`), Abfrage gegen lokales
   Postgres geprüft; läuft mit der Ablauf-Prüfung alle 5 min.
+- Oberfläche für Einstellungen unter `/admin` (Details oben, keine Schemaänderung). Im mobilen
+  Browser (Playwright) gegen API und lokales Postgres durchgespielt: Anmelden per Link aus dem
+  Log, Speichern mit Fehlermeldung und Korrektur, Kalender ändern, «Jetzt lesen» gegen einen
+  lokalen Feed (erfolgreich und gescheitert), Abmelden. Das Postgres-`AdminRepository` hat keine
+  automatischen Tests. Nicht einstellbar: Standorte, Studios, Räume, Angebote, Übersetzungen.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Meldung bei Sync- oder Versandfehlern, Einbau in die
-  Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 314, widget 30).
+  Nuxt-Webseite (dort noch nie ausprobiert), Übersicht der Anfragen (A4), Pflege von Studios und
+  Angeboten.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 346, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -283,7 +299,7 @@ Kalender.
 - Schemaänderungen: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
-README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), Test mit echtem
+README «Kalender anbinden»), Kalenderquellen in `/admin` erfassen, Test mit echtem
 Mail-Anbieter, Zahlungsempfänger erfassen und QR-Rechnung mit einer Banking-App scannen, Widget
 in die Nuxt-Webseite einbauen, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu:
-13–32).
+13–33).

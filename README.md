@@ -205,6 +205,19 @@ Log). Vor dem Start einmal eine Rechnung mit der eigenen Banking-App scannen.
 Die Texte stehen in `apps/api/src/mail/templates.ts`. Wer den Link aus der Benachrichtigung hat,
 kann die Anfrage bearbeiten: diese E-Mail also nicht weiterleiten.
 
+## Einstellungen (Oberfläche)
+
+Unter `/admin` (z. B. `http://localhost:3000/admin`) stellt die Betreiberin ohne Datenbankzugriff
+ein: Sprache, Links zu AGB und Datenschutz, Zahlungsempfänger und MWST der QR-Rechnung, Regeln
+(Vorlauf, Reisezeit, Fristen) und die Kalender samt Stand der letzten Abfrage und «Jetzt lesen».
+
+Anmeldung ohne Passwort: «Anmeldelink senden» schickt einen Link an `OPERATOR_EMAIL` (15 Minuten
+gültig, einmal benutzbar); danach bleibt das Gerät 7 Tage angemeldet. Ohne `MAIL_TRANSPORT=smtp`
+steht der Link in der Konsole der API. Wer dieses Postfach lesen kann, kann die Einstellungen
+ändern – das Postfach also gut schützen.
+
+Standorte, Studios, Räume und Angebote sind dort noch nicht änderbar.
+
 ## Prüfen
 
 ```sh

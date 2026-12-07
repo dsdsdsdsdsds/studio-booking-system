@@ -75,6 +75,12 @@ export function paymentReference(requestReference: string, iban: string): string
   return `RF${calculateSCORReferenceChecksum(code)}${code}`
 }
 
+/** A valid IBAN (or QR-IBAN) of a Swiss or Liechtenstein account – the only kind a QR-bill takes. */
+export function isUsableIban(iban: string): boolean {
+  const account = compact(iban)
+  return /^(CH|LI)\d{2}[0-9A-Z]{17}$/.test(account) && isIBANValid(account)
+}
+
 /**
  * Data of the bill, or `null` if no valid bill can be made: account missing or not a Swiss or
  * Liechtenstein IBAN, currency other than CHF/EUR, nothing to pay.
@@ -86,7 +92,7 @@ export function qrBillData(
 ): QrBillData | null {
   if (!payee) return null
   const account = compact(payee.iban)
-  if (!/^(CH|LI)\d{2}[0-9A-Z]{17}$/.test(account) || !isIBANValid(account)) return null
+  if (!isUsableIban(account)) return null
   if (request.currency !== 'CHF' && request.currency !== 'EUR') return null
   if (!Number.isInteger(request.amountRappen) || request.amountRappen <= 0) return null
   const reference = paymentReference(request.reference, account)

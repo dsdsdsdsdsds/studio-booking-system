@@ -52,6 +52,31 @@ function setup(options: { ttlMs?: number; recorder?: CalendarSyncRecorder } = {}
 }
 
 describe('CachingCalendarProvider', () => {
+  it('never answers an edited source from what was read before the change', async () => {
+    const { cache, ical, clock } = setup()
+    const before = source({ id: 'a', type: 'ical', externalRef: 'https://one.example.test/a.ics' })
+    await cache.getFeed(before, range)
+    expect(ical.calls).toHaveLength(1)
+
+    // Another calendar behind the same source: read again right away, although the TTL is not over.
+    const after = { ...before, externalRef: 'https://two.example.test/b.ics' }
+    ical.events = [iv(wed(13), wed(14))]
+    expect((await cache.getFeed(after, range)).events).toEqual([iv(wed(13), wed(14))])
+    expect(ical.calls).toHaveLength(2)
+
+    // And if the new calendar cannot be read, the old one is not served as «last good state».
+    const broken = { ...before, externalRef: 'https://three.example.test/c.ics' }
+    ical.error = new CalendarFetchError('http', 'HTTP 503', 503)
+    clock.now += MINUTE
+    expect(await cache.getFeed(broken, range)).toEqual({ ok: false, fetchedAt: null, events: [] })
+
+    // Changed options count as a change too.
+    ical.error = null
+    const options = { tentative: false, allDay: null, freeMarked: null, declined: null }
+    await cache.getFeed({ ...after, options }, range)
+    expect(ical.calls).toHaveLength(4)
+  })
+
   it('dispatches by source type', async () => {
     const { cache, ical, google } = setup()
     await cache.getFeed(source({ id: 'a', type: 'ical' }), range)

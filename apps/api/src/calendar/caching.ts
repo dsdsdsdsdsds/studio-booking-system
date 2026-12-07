@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { DAY } from '@studio-booking/core'
 import type { EpochMs, FeedSnapshot, Interval } from '@studio-booking/core'
 import { CalendarFetchError, describeCalendarError } from './errors'
@@ -37,6 +38,20 @@ interface SourceState {
   inFlight: { window: Interval; done: Promise<void> } | null
 }
 
+/**
+ * A source that was edited (another calendar, another meaning of its events) must never be
+ * answered from what was read before the change – also not as the «last good state».
+ */
+function cacheKey(source: CalendarSource): string {
+  const settings = JSON.stringify([
+    source.type,
+    source.externalRef,
+    source.semantics,
+    source.options ?? null,
+  ])
+  return `${source.tenantId}:${source.id}:${createHash('sha256').update(settings).digest('hex')}`
+}
+
 function covers(window: Interval, range: Interval): boolean {
   return window.start <= range.start && window.end >= range.end
 }
@@ -63,7 +78,7 @@ export class CachingCalendarProvider implements CalendarProvider {
   }
 
   async getFeed(source: CalendarSource, range: Interval): Promise<FeedSnapshot> {
-    const key = `${source.tenantId}:${source.id}`
+    const key = cacheKey(source)
     let state = this.states.get(key)
     if (!state) {
       state = { good: null, failedAt: null, inFlight: null }

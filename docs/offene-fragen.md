@@ -256,6 +256,29 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     - Die Rechnung wird beim Versand erzeugt und nirgends gespeichert. Nach einer späten Absage
       (Betrag bleibt geschuldet) wird keine neue verschickt; die aus der Zusage gilt weiter.
 
+33. **Oberfläche für Einstellungen (neu, 2026-12-07)** – gebaut unter `/admin` (A7 teilweise,
+    A8), mit diesen Annahmen:
+    - **Anmeldung ohne Passwort:** Ein Link geht an die eigene Adresse der Betreiberin
+      (`OPERATOR_EMAIL`), gilt 15 Minuten und funktioniert einmal; danach bleibt sie 7 Tage auf
+      diesem Gerät angemeldet. Wer Zugriff auf dieses Postfach hat, kann also die Einstellungen
+      ändern – **auch die IBAN auf den Rechnungen.** Das Postfach sollte mit einer
+      Zwei-Faktor-Anmeldung geschützt sein. Ist das so in Ordnung, oder soll zusätzlich ein
+      Passwort verlangt werden?
+    - **Einstellbar:** Sprache, Links zu AGB und Datenschutz, Zahlungsempfänger und MWST, Regeln
+      (Verfügbarkeitsmodus, Vorlauf, Horizont, Reisezeit, Antwortfrist, Erinnerung,
+      Stornofrist), Kalender (hinzufügen, ändern, entfernen, «Jetzt lesen», Stand der letzten
+      Abfrage).
+    - **Noch nicht einstellbar:** Standorte, Studios (Adresse, Öffnungszeiten, Zahlungsweg),
+      Räume, Angebote und Preise, Übersetzungen, Aufbewahrungsfrist, E-Mail-Texte. Diese bleiben
+      vorerst in der Datenbank bzw. im Code.
+    - Der Link oder die ID eines Kalenders wird nach dem Speichern nie mehr vollständig
+      angezeigt (nur der Servername bzw. die ersten Zeichen).
+    - «Abmelden» gilt für das Gerät; eine gestohlene Sitzung würde bis zu 7 Tage gelten. Alle
+      Sitzungen beendet ein neues `LINK_SIGNING_SECRET`.
+    - Benutzte Anmeldelinks merkt sich nur die laufende Instanz (bei einem Neustart innerhalb
+      der 15 Minuten wäre ein Link nochmals benutzbar).
+    - Die Übersicht (A4) aller offenen und kommenden Anfragen fehlt weiterhin.
+
 ## Annahmen bei Alternativen und Storno
 
 - **Vorschlagen:** Die Betreiberin wählt auf ihrer Seite 1–3 Zeiten aus den jetzt anfragbaren

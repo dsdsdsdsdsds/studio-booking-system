@@ -93,6 +93,40 @@ export function layout(locale: Locale, title: string, body: Page): Page {
             box-sizing: border-box;
             margin: 0.25rem 0 0.5rem;
           }
+          .field-error {
+            color: #b3261e;
+            font-size: 0.9rem;
+            margin: 0 0 0.5rem;
+          }
+          .hint {
+            color: #555;
+            font-size: 0.9rem;
+            margin: 0 0 0.5rem;
+          }
+          .card {
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 0.75rem;
+            margin: 0.5rem 0;
+            overflow-wrap: anywhere;
+          }
+          .actions {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+            margin-top: 0.5rem;
+          }
+          form.inline {
+            display: inline;
+            margin: 0;
+          }
+          button.link {
+            border: 0;
+            padding: 0;
+            background: none;
+            color: #0b57d0;
+            text-decoration: underline;
+          }
           label.check {
             display: inline-block;
             min-width: 5.5rem;
@@ -119,7 +153,7 @@ export function row(label: string, value: string | null | undefined): Page | '' 
     : ''
 }
 
-export function respond(c: Context, page: Page, status: 200 | 404 = 200) {
+export function respond(c: Context, page: Page, status: 200 | 404 | 422 = 200) {
   // The pages show personal data: never cache them, never leak the link as referrer.
   c.header('Cache-Control', 'no-store')
   c.header('Referrer-Policy', 'no-referrer')

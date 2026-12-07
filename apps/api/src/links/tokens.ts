@@ -9,8 +9,11 @@ import type { EpochMs } from '@studio-booking/core'
  * - `c1` – the customer's link: accept an alternative, cancel or withdraw their own request.
  *
  * Format: `<kind>.<request>.<expiry>.<signature>`; the kind is part of what is signed.
+ *
+ * The settings pages use the same scheme with the tenant as subject: `l1` is the login link sent
+ * to the operator's address, `s1` the session kept in a cookie afterwards.
  */
-type Kind = 'v1' | 'c1'
+type Kind = 'v1' | 'c1' | 'l1' | 's1'
 
 /** Request IDs are UUIDs (in tests short names); anything URL-safe without dots is accepted. */
 const ID = /^[A-Za-z0-9_-]{1,64}$/
@@ -55,4 +58,22 @@ export function signCustomerToken(requestId: string, expiresAt: EpochMs, secret:
 /** Returns the request ID if the token is a genuine, unexpired customer token, else `null`. */
 export function verifyCustomerToken(token: string, now: EpochMs, secret: string): string | null {
   return verify('c1', token, now, secret)
+}
+
+/** Login link for the settings pages, sent to the operator's e-mail address. */
+export function signLoginToken(tenantSlug: string, expiresAt: EpochMs, secret: string): string {
+  return sign('l1', tenantSlug, expiresAt, secret)
+}
+
+export function verifyLoginToken(token: string, now: EpochMs, secret: string): string | null {
+  return verify('l1', token, now, secret)
+}
+
+/** Session of the settings pages (cookie value). */
+export function signSessionToken(tenantSlug: string, expiresAt: EpochMs, secret: string): string {
+  return sign('s1', tenantSlug, expiresAt, secret)
+}
+
+export function verifySessionToken(token: string, now: EpochMs, secret: string): string | null {
+  return verify('s1', token, now, secret)
 }

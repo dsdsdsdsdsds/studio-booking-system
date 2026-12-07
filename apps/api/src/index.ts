@@ -5,6 +5,7 @@ import { DEFAULT_TIMEZONE } from '@studio-booking/core'
 import { createApp } from './app'
 import { createCalendarProvider } from './calendar/factory'
 import { DrizzleCalendarSyncRepository } from './db/calendar-sync-repository'
+import { DrizzleAdminRepository } from './db/admin-repository'
 import { createDb } from './db/client'
 import { DrizzleMailOutbox } from './db/mail-outbox'
 import { DrizzleRequestsRepository } from './db/requests-repository'
@@ -57,14 +58,15 @@ const mail = {
   bookingPageUrl: env.BOOKING_PAGE_URL,
 }
 const linkSecret = env.LINK_SIGNING_SECRET ?? randomBytes(32).toString('hex')
+const mailer =
+  env.MAIL_TRANSPORT === 'smtp' && env.SMTP_URL && env.MAIL_FROM
+    ? new SmtpMailer({ url: env.SMTP_URL, from: env.MAIL_FROM })
+    : new LogMailer((line) => console.log(line))
 const mailPump = createMailPump(
   {
     ...services,
     outbox: new DrizzleMailOutbox(db),
-    mailer:
-      env.MAIL_TRANSPORT === 'smtp' && env.SMTP_URL && env.MAIL_FROM
-        ? new SmtpMailer({ url: env.SMTP_URL, from: env.MAIL_FROM })
-        : new LogMailer((line) => console.log(line)),
+    mailer,
     mail,
     linkSecret,
     onBillFailure: (reference) =>
@@ -92,6 +94,7 @@ const app = createApp({
   mail,
   linkSecret,
   onMailQueued: () => mailPump.kick(),
+  admin: { repository: new DrizzleAdminRepository(db), mailer },
   tenantSlug: env.TENANT_SLUG,
   corsOrigins: env.CORS_ORIGINS,
   clientKey: (c) => {
