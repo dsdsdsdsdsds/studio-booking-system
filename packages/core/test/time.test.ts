@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   HOUR,
   expandOpeningHours,
+  isValidTimeZone,
   localMinuteOfDay,
   offsetMs,
   toZonedParts,
@@ -116,5 +117,16 @@ describe('expandOpeningHours', () => {
     expect(() =>
       expandOpeningHours([{ weekday: 3, from: '08:00', to: '24:30' }], window, TZ),
     ).toThrow()
+  })
+})
+
+describe('isValidTimeZone', () => {
+  it('accepts IANA names and rejects everything else', () => {
+    expect(isValidTimeZone('Europe/Zurich')).toBe(true)
+    expect(isValidTimeZone('America/New_York')).toBe(true)
+    expect(isValidTimeZone('UTC')).toBe(true)
+    expect(isValidTimeZone('W. Europe Standard Time')).toBe(false)
+    expect(isValidTimeZone('Europe/Atlantis')).toBe(false)
+    expect(isValidTimeZone('')).toBe(false)
   })
 })

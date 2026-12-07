@@ -34,6 +34,17 @@ function formatter(timezone: string): Intl.DateTimeFormat {
   return f
 }
 
+/** Whether `timezone` is an IANA time zone name known to the runtime (e.g. `Europe/Zurich`). */
+export function isValidTimeZone(timezone: string): boolean {
+  if (formatters.has(timezone)) return true
+  try {
+    formatter(timezone)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Wall-clock fields of an instant in the given time zone. */
 export function toZonedParts(instant: EpochMs, timezone: string): ZonedParts {
   const parts: Record<string, number> = {}
