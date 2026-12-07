@@ -1,10 +1,12 @@
-import { HOUR, MINUTE } from '@studio-booking/core'
+import { DAY, HOUR, MINUTE } from '@studio-booking/core'
 import { describe, expect, it } from 'vitest'
 import {
   RequestError,
+  applyRetention,
   confirmRequest,
   declineRequest,
   expireRequests,
+  markRequestPaid,
   submitRequest,
 } from '../src/requests/service'
 import type { RequestsServiceDeps } from '../src/requests/service'
@@ -68,6 +70,7 @@ describe('submitRequest', () => {
         customerEmail: 'anna@example.test',
         customerPhone: '+41 79 000 00 00',
         message: 'Rückenprobleme',
+        personalDataRemovedAt: null,
         startsAt: wed(10),
         endsAt: wed(11),
         durationMinutes: 60,
@@ -397,5 +400,129 @@ describe('expireRequests', () => {
     expect(requests.requests.map((r) => r.status)).toEqual(['confirmed', 'expired', 'requested'])
     expect(requests.events.at(-1)).toMatchObject({ fromStatus: 'requested', toStatus: 'expired' })
     expect(await expireRequests(deps, 'default')).toEqual([])
+  })
+})
+
+describe('applyRetention (60 days)', () => {
+  const personal = (r: {
+    customerName: unknown
+    customerEmail: unknown
+    customerPhone: unknown
+    message: unknown
+  }) => [r.customerName, r.customerEmail, r.customerPhone, r.message]
+  const confirm = (deps: RequestsServiceDeps, requestId: string) =>
+    confirmRequest(deps, { tenantSlug: 'default', requestId })
+
+  it('keeps only the name of a past, paid appointment', async () => {
+    const { deps, requests, clock } = requestDeps()
+    await submitRequest(deps, anna({ message: 'Rückenprobleme' }))
+    await confirm(deps, 'request-1')
+    await markRequestPaid(deps, { tenantSlug: 'default', requestId: 'request-1' })
+
+    // The appointment ends on Wednesday at 11:00; a moment before 60 days later nothing happens.
+    clock.now = wed(11) + 60 * DAY - 1
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 0, anonymized: 0 })
+    expect(requests.requests[0]?.customerEmail).toBe('anna@example.test')
+
+    clock.now = wed(11) + 60 * DAY
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 1, anonymized: 0 })
+    const kept = requests.requests[0]!
+    expect(personal(kept)).toEqual(['Anna Muster', null, null, null])
+    // The chronicle itself stays complete.
+    expect(kept).toMatchObject({
+      status: 'confirmed',
+      reference: 'A-TEST1',
+      startsAt: wed(10),
+      locationId: 'loc-zug',
+      offerId: 'o2',
+      amountRappen: 14_000,
+      paymentStatus: 'paid',
+      personalDataRemovedAt: clock.now,
+    })
+    // Processed once only.
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 0, anonymized: 0 })
+  })
+
+  it('keeps the contact data of an appointment until it is marked as paid', async () => {
+    const { deps, requests, clock } = requestDeps()
+    await submitRequest(deps, anna())
+    await confirm(deps, 'request-1')
+    clock.now = wed(11) + 200 * DAY
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 0, anonymized: 0 })
+    expect(requests.requests[0]?.customerPhone).toBe('+41 79 000 00 00')
+
+    await markRequestPaid(deps, { tenantSlug: 'default', requestId: 'request-1' })
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 1, anonymized: 0 })
+    expect(requests.requests[0]?.customerPhone).toBeNull()
+  })
+
+  it('does not wait for a payment the studio collects itself', async () => {
+    const config = tenantConfig()
+    config.locations[0]!.studios[0]!.paymentRoute = 'via_studio'
+    const { deps, clock } = requestDeps({ config })
+    await submitRequest(deps, anna())
+    await confirm(deps, 'request-1')
+    clock.now = wed(11) + 60 * DAY
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 1, anonymized: 0 })
+  })
+
+  it('removes all personal data of declined and expired requests, also from the log', async () => {
+    const { deps, requests, clock } = requestDeps()
+    await submitRequest(deps, anna({ message: 'privat' }))
+    await submitRequest(deps, anna({ ...ben, start: wed(11) }))
+    await declineRequest(deps, {
+      tenantSlug: 'default',
+      requestId: 'request-1',
+      reason: 'Frau Muster hat abgesagt',
+    })
+    clock.now = NOW + 24 * HOUR
+    await expireRequests(deps, 'default')
+
+    // Counted from the last status change: declined at NOW, expired one day later.
+    clock.now = NOW + 60 * DAY
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 0, anonymized: 1 })
+    expect(personal(requests.requests[0]!)).toEqual([null, null, null, null])
+    expect(requests.events.filter((e) => e.requestId === 'request-1').map((e) => e.note)).toEqual([
+      null,
+      null,
+    ])
+    expect(personal(requests.requests[1]!)[0]).toBe('Ben Beispiel')
+
+    clock.now = NOW + 61 * DAY
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 0, anonymized: 1 })
+    // Anonymous, but still there for statistics.
+    expect(requests.requests[1]).toMatchObject({
+      status: 'expired',
+      startsAt: wed(11),
+      locationId: 'loc-zug',
+      customerName: null,
+    })
+  })
+
+  it('never touches open requests and uses the configured number of days', async () => {
+    const config = tenantConfig()
+    config.retentionDays = 10
+    config.requestExpiryHours = 24 * 365
+    const { deps, requests, clock } = requestDeps({ config })
+    await submitRequest(deps, anna())
+    await submitRequest(deps, anna({ ...ben, start: wed(11) }))
+    await declineRequest(deps, { tenantSlug: 'default', requestId: 'request-2' })
+    clock.now = NOW + 10 * DAY
+    expect(await applyRetention(deps, 'default')).toEqual({ appointments: 0, anonymized: 1 })
+    expect(requests.requests[0]?.customerEmail).toBe('anna@example.test')
+  })
+})
+
+describe('markRequestPaid', () => {
+  it('only applies to confirmed appointments awaiting payment', async () => {
+    const { deps, requests } = requestDeps()
+    await submitRequest(deps, anna())
+    const pay = () =>
+      errorCode(markRequestPaid(deps, { tenantSlug: 'default', requestId: 'request-1' }))
+    expect(await pay()).toBe('not_open')
+    await confirmRequest(deps, { tenantSlug: 'default', requestId: 'request-1' })
+    expect(await pay()).toBeNull()
+    expect(requests.requests[0]?.paymentStatus).toBe('paid')
+    expect(await pay()).toBe('not_open')
   })
 })

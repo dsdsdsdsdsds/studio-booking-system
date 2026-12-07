@@ -16,10 +16,12 @@ export interface RequestRecord {
   /** Intended studio and room at the time of the request. */
   studioId: string | null
   roomId: string | null
-  customerName: string
-  customerEmail: string
-  customerPhone: string
+  /** Contact data is `null` once the retention run has removed it. */
+  customerName: string | null
+  customerEmail: string | null
+  customerPhone: string | null
   message: string | null
+  personalDataRemovedAt: EpochMs | null
   startsAt: EpochMs
   endsAt: EpochMs
   durationMinutes: number
@@ -32,7 +34,17 @@ export interface RequestRecord {
   createdAt: EpochMs
 }
 
-export type NewRequest = Omit<RequestRecord, 'id' | 'status'>
+export type NewRequest = Omit<
+  RequestRecord,
+  'id' | 'status' | 'customerName' | 'customerEmail' | 'customerPhone' | 'personalDataRemovedAt'
+> & { customerName: string; customerEmail: string; customerPhone: string }
+
+export interface RetentionResult {
+  /** Past appointments reduced to the chronicle (name kept, contact data and message removed). */
+  appointments: number
+  /** Requests that never became an appointment, now without any personal data. */
+  anonymized: number
+}
 
 /**
  * Check that must hold at the moment of writing. The repository loads the commitments
@@ -74,6 +86,17 @@ export interface RequestsRepository {
   changeStatus(tenantId: string, id: string, change: StatusChange): Promise<ChangeStatusResult>
   /** Sets open requests whose deadline has passed to `expired`; returns them. */
   expireOpenRequests(tenantId: string, now: EpochMs): Promise<RequestRecord[]>
+  /** Marks a confirmed appointment as paid (only from `open`). */
+  markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null>
+  /**
+   * Removes personal data that is no longer needed (decision of 2026-12-07):
+   * - confirmed appointments that ended before `cutoff` and are not awaiting payment keep only
+   *   the name: e-mail, phone and message are removed;
+   * - declined, expired and cancelled requests last changed before `cutoff` lose all personal
+   *   data, including notes in the status log.
+   * Every request is processed once.
+   */
+  removePersonalData(tenantId: string, cutoff: EpochMs, now: EpochMs): Promise<RetentionResult>
 }
 
 /** How a request occupies the trainer, if at all. */

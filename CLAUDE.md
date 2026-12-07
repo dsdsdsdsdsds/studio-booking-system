@@ -166,6 +166,11 @@ Kalender.
   Studio, Adresse und interne IDs. Ablauf-Prüfung alle 5 min in `index.ts`. Das Postgres-Repository
   hat keine automatischen Tests; von Hand gegen lokales Postgres geprüft, inkl. gleichzeitiger
   Anfragen und gleichzeitiger Bestätigungen (nur eine gewinnt).
+- Aufbewahrung (Frage 23): `applyRetention` entfernt 60 Tage nach dem Termin E-Mail, Telefon und
+  Nachricht (Name bleibt als Chronik; Kontaktdaten bleiben, solange `payment_status = open`),
+  bei abgelehnten/abgelaufenen/stornierten Anfragen alle Personendaten. `requests.customer_*`
+  sind dafür nullable, `personal_data_removed_at` markiert Erledigtes (Migration
+  `0004_vengeful_omega_flight.sql`). `markRequestPaid` existiert nur als Service-Funktion.
 - **Es werden noch keine E-Mails verschickt:** Eine Anfrage wird gespeichert, aber niemand wird
   benachrichtigt, und bestätigen lässt sie sich nur per Code. Nicht produktiv schalten, bevor die
   E-Mails mit signierten Links stehen.

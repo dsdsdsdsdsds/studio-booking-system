@@ -8,6 +8,7 @@ import type {
   RequestRecord,
   RequestStatus,
   RequestsRepository,
+  RetentionResult,
   StatusChange,
 } from './repository'
 
@@ -24,6 +25,8 @@ export class InMemoryRequestsRepository implements RequestsRepository {
   readonly requests: RequestRecord[] = []
   readonly events: RequestEventRecord[] = []
   private nextId = 1
+  /** Time of the last status change per request (`updated_at` in Postgres). */
+  private readonly lastChange = new Map<string, EpochMs>()
 
   /** Open requests and confirmed appointments overlapping `range`. */
   commitments(tenantId: string, range: Interval, excludeId?: string): Commitment[] {
@@ -55,7 +58,7 @@ export class InMemoryRequestsRepository implements RequestsRepository {
           r.locationId === key.locationId &&
           r.offerId === key.offerId &&
           r.startsAt === key.startsAt &&
-          r.customerEmail.toLowerCase() === key.customerEmail.toLowerCase(),
+          r.customerEmail?.toLowerCase() === key.customerEmail.toLowerCase(),
       ) ?? null
     )
   }
@@ -76,7 +79,9 @@ export class InMemoryRequestsRepository implements RequestsRepository {
       ...request,
       id: `request-${this.nextId++}`,
       status: 'requested',
+      personalDataRemovedAt: null,
     }
+    this.lastChange.set(stored.id, request.createdAt)
     this.requests.push(stored)
     this.events.push({
       requestId: stored.id,
@@ -103,6 +108,7 @@ export class InMemoryRequestsRepository implements RequestsRepository {
     if (request.status !== change.from) return { ok: false, reason: 'wrong_status' }
     if (!this.passes(tenantId, change.guard, id)) return { ok: false, reason: 'conflict' }
     request.status = change.to
+    this.lastChange.set(id, change.at)
     this.events.push({
       requestId: id,
       fromStatus: change.from,
@@ -123,6 +129,7 @@ export class InMemoryRequestsRepository implements RequestsRepository {
     )
     for (const request of due) {
       request.status = 'expired'
+      this.lastChange.set(request.id, now)
       this.events.push({
         requestId: request.id,
         fromStatus: 'requested',
@@ -132,5 +139,42 @@ export class InMemoryRequestsRepository implements RequestsRepository {
       })
     }
     return due.map((r) => ({ ...r }))
+  }
+
+  async markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null> {
+    const request = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
+    if (!request || request.status !== 'confirmed' || request.paymentStatus !== 'open') return null
+    request.paymentStatus = 'paid'
+    this.lastChange.set(id, at)
+    return { ...request }
+  }
+
+  async removePersonalData(
+    tenantId: string,
+    cutoff: EpochMs,
+    now: EpochMs,
+  ): Promise<RetentionResult> {
+    const result: RetentionResult = { appointments: 0, anonymized: 0 }
+    for (const request of this.requests) {
+      if (request.tenantId !== tenantId || request.personalDataRemovedAt !== null) continue
+      if (request.status === 'confirmed') {
+        if (request.endsAt > cutoff || request.paymentStatus === 'open') continue
+        result.appointments++
+      } else if (['declined', 'expired', 'cancelled'].includes(request.status)) {
+        if ((this.lastChange.get(request.id) ?? request.createdAt) > cutoff) continue
+        request.customerName = null
+        for (const event of this.events) {
+          if (event.requestId === request.id) event.note = null
+        }
+        result.anonymized++
+      } else {
+        continue
+      }
+      request.customerEmail = null
+      request.customerPhone = null
+      request.message = null
+      request.personalDataRemovedAt = now
+    }
+    return result
   }
 }

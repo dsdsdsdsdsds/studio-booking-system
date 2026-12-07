@@ -1,5 +1,5 @@
 import type { EpochMs } from '@studio-booking/core'
-import { and, eq, isNotNull, lte, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm'
 import type {
   ChangeStatusResult,
   ConflictGuard,
@@ -7,6 +7,7 @@ import type {
   NewRequest,
   RequestRecord,
   RequestsRepository,
+  RetentionResult,
   StatusChange,
 } from '../requests/repository'
 import type { Db } from './client'
@@ -30,6 +31,7 @@ function toRecord(row: typeof requests.$inferSelect): RequestRecord {
     customerEmail: row.customerEmail,
     customerPhone: row.customerPhone,
     message: row.message,
+    personalDataRemovedAt: row.personalDataRemovedAt?.getTime() ?? null,
     startsAt: row.startsAt.getTime(),
     endsAt: row.endsAt.getTime(),
     durationMinutes: row.durationMinutes,
@@ -217,6 +219,88 @@ export class DrizzleRequestsRepository implements RequestsRepository {
         )
       }
       return rows.map(toRecord)
+    })
+  }
+
+  async markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null> {
+    if (!UUID.test(id)) return null
+    const [row] = await this.db
+      .update(requests)
+      .set({ paymentStatus: 'paid', updatedAt: new Date(at) })
+      .where(
+        and(
+          eq(requests.tenantId, tenantId),
+          eq(requests.id, id),
+          eq(requests.status, 'confirmed'),
+          eq(requests.paymentStatus, 'open'),
+        ),
+      )
+      .returning()
+    return row ? toRecord(row) : null
+  }
+
+  async removePersonalData(
+    tenantId: string,
+    cutoff: EpochMs,
+    now: EpochMs,
+  ): Promise<RetentionResult> {
+    const before = new Date(cutoff)
+    const removedAt = new Date(now)
+    return this.db.transaction(async (tx) => {
+      // Past appointments: the name stays for the chronicle. `updated_at` is left untouched.
+      const appointments = await tx
+        .update(requests)
+        .set({
+          customerEmail: null,
+          customerPhone: null,
+          message: null,
+          personalDataRemovedAt: removedAt,
+        })
+        .where(
+          and(
+            eq(requests.tenantId, tenantId),
+            isNull(requests.personalDataRemovedAt),
+            eq(requests.status, 'confirmed'),
+            lte(requests.endsAt, before),
+            ne(requests.paymentStatus, 'open'),
+          ),
+        )
+        .returning({ id: requests.id })
+
+      const anonymized = await tx
+        .update(requests)
+        .set({
+          customerName: null,
+          customerEmail: null,
+          customerPhone: null,
+          message: null,
+          personalDataRemovedAt: removedAt,
+        })
+        .where(
+          and(
+            eq(requests.tenantId, tenantId),
+            isNull(requests.personalDataRemovedAt),
+            inArray(requests.status, ['declined', 'expired', 'cancelled']),
+            lte(requests.updatedAt, before),
+          ),
+        )
+        .returning({ id: requests.id })
+      if (anonymized.length > 0) {
+        // A reason for declining may name the customer.
+        await tx
+          .update(requestEvents)
+          .set({ note: null })
+          .where(
+            and(
+              eq(requestEvents.tenantId, tenantId),
+              inArray(
+                requestEvents.requestId,
+                anonymized.map((row) => row.id),
+              ),
+            ),
+          )
+      }
+      return { appointments: appointments.length, anonymized: anonymized.length }
     })
   }
 }

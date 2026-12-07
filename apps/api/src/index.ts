@@ -9,7 +9,7 @@ import { DrizzleRequestsRepository } from './db/requests-repository'
 import { DrizzleSlotsRepository } from './db/slots-repository'
 import { loadEnv } from './env'
 import { generateReference } from './requests/reference'
-import { expireRequests } from './requests/service'
+import { applyRetention, expireRequests } from './requests/service'
 
 const env = loadEnv()
 const { db } = createDb(env.DATABASE_URL)
@@ -60,6 +60,17 @@ setInterval(() => {
       if (expired.length > 0) console.log(`Expired ${expired.length} unanswered request(s).`)
     },
     () => console.error('Could not expire unanswered requests.'),
+  )
+  // Personal data that is no longer needed is removed (counts only, never the data, are logged).
+  applyRetention(services, env.TENANT_SLUG).then(
+    ({ appointments, anonymized }) => {
+      if (appointments + anonymized > 0) {
+        console.log(
+          `Retention: reduced ${appointments} past appointment(s), anonymised ${anonymized} request(s).`,
+        )
+      }
+    },
+    () => console.error('Could not apply the retention rules.'),
   )
 }, EXPIRY_CHECK_MS).unref()
 

@@ -62,6 +62,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
         feedMaxAgeMinutes: rules.feedMaxAgeMinutes,
       },
       requestExpiryHours: rules.requestExpiryHours,
+      retentionDays: rules.retentionDays,
       offers: offerRows.map((offer) => ({
         id: offer.id,
         slug: offer.slug,

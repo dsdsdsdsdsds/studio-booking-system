@@ -47,6 +47,8 @@ export interface TenantConfig {
   settings: AvailabilitySettings
   /** An unanswered request expires after this many hours (answer deadline for the customer). */
   requestExpiryHours: number
+  /** Personal data of requests is removed after this many days (see `removePersonalData`). */
+  retentionDays: number
   offers: OfferConfig[]
   /** In display order. */
   locations: LocationConfig[]

@@ -54,6 +54,7 @@ export function tenantConfig(): TenantConfig {
     timezone: TZ,
     settings: DEFAULT_SETTINGS,
     requestExpiryHours: 24,
+    retentionDays: 60,
     offers: [
       {
         id: 'o1',

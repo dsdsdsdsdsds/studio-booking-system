@@ -29,7 +29,7 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
    Studio (Google-Kalender oder iCal-Link, insbesondere bei Kenko).
 6. **Dürfen Studio-ID und Raum-ID in der öffentlichen Slot-Antwort stehen?** Aktuell ja (nur IDs
    und Lagebeschreibung, nie Name oder Adresse, vgl. K8). Alternative: nur Standort und Lage.
-7. **Löschfrist für Kundendaten** (Abschnitt 12) ist nicht definiert.
+7. **Löschfrist für Kundendaten** (Abschnitt 12): entschieden, 60 Tage – siehe Frage 23.
 
 ### Technisch
 
@@ -105,9 +105,19 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     Läuft die API hinter einem Reverse Proxy, muss `CLIENT_IP_HEADER` gesetzt sein, sonst teilen
     sich alle Besucher ein Limit. Beim Deployment festlegen. Das Limit liegt im Arbeitsspeicher
     einer Instanz.
-23. **Aufbewahrung der Kundendaten** (vgl. Frage 7): Mit dem Absenden werden jetzt Name, E-Mail,
-    Telefon und Nachricht gespeichert, auch von abgelehnten und abgelaufenen Anfragen. Eine
-    Löschfrist und ein Löschlauf fehlen noch – vor dem produktiven Start festlegen.
+23. **Aufbewahrung der Kundendaten** (vgl. Frage 7): entschieden und umgesetzt (2026-12-07),
+    Frist 60 Tage (`settings.retention_days`), Prüfung alle 5 Minuten im API-Prozess:
+    - **Vergangene, bestätigte Termine** bleiben als Chronik: 60 Tage nach dem Termin werden
+      E-Mail, Telefon und Nachricht gelöscht; Name, Datum, Standort, Angebot, Betrag,
+      Anfragenummer und Zahlungsstatus bleiben.
+    - **Solange ein Termin nicht als bezahlt markiert ist**, bleiben die Kontaktdaten erhalten.
+      Achtung: «Als bezahlt markieren» gibt es erst als Funktion im Code, noch nicht per Klick –
+      bis dahin werden Kontaktdaten bestätigter Termine also nie gelöscht.
+    - **Abgelehnte, abgelaufene und stornierte Anfragen:** 60 Tage nach dem letzten Statuswechsel
+      werden Name, E-Mail, Telefon, Nachricht und Notizen im Statusprotokoll gelöscht. Die
+      Anfrage bleibt ohne Personenbezug für die Statistik.
+    - Noch offen: Auskunfts- und Löschbegehren einzelner Kunden vor Ablauf der Frist (heute nur
+      von Hand in der DB); stornierte Termine mit noch geschuldetem Betrag (kommt mit dem Storno).
 
 ## Annahmen beim Absenden und Bestätigen
 

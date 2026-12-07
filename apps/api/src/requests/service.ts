@@ -1,9 +1,14 @@
-import { HOUR, MINUTE, isFreeOfCommitments } from '@studio-booking/core'
+import { DAY, HOUR, MINUTE, isFreeOfCommitments } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import type { LocationConfig, OfferConfig, TenantConfig } from '../slots/repository'
 import { SlotsQueryError, formatLocal, searchSlots } from '../slots/service'
 import type { SlotsServiceDeps } from '../slots/service'
-import type { ConflictGuard, RequestRecord, RequestsRepository } from './repository'
+import type {
+  ConflictGuard,
+  RequestRecord,
+  RequestsRepository,
+  RetentionResult,
+} from './repository'
 
 export interface RequestsServiceDeps extends SlotsServiceDeps {
   requests: RequestsRepository
@@ -251,4 +256,29 @@ export async function expireRequests(
 ): Promise<RequestRecord[]> {
   const config = await loadConfig(deps, tenantSlug)
   return deps.requests.expireOpenRequests(config.tenantId, deps.now())
+}
+
+/** Marks a confirmed appointment as paid; afterwards its contact data falls under the retention. */
+export async function markRequestPaid(
+  deps: RequestsServiceDeps,
+  input: { tenantSlug: string; requestId: string },
+): Promise<RequestRecord> {
+  const config = await loadConfig(deps, input.tenantSlug)
+  const paid = await deps.requests.markPaid(config.tenantId, input.requestId, deps.now())
+  if (!paid) throw new RequestError('not_open', 'No confirmed appointment awaiting payment')
+  return paid
+}
+
+/**
+ * Removes personal data that is no longer needed, `retentionDays` after the appointment (or,
+ * for requests that never became one, after the last status change). What remains is a
+ * chronicle of past appointments with the name only, and anonymous requests.
+ */
+export async function applyRetention(
+  deps: RequestsServiceDeps,
+  tenantSlug: string,
+): Promise<RetentionResult> {
+  const config = await loadConfig(deps, tenantSlug)
+  const now = deps.now()
+  return deps.requests.removePersonalData(config.tenantId, now - config.retentionDays * DAY, now)
 }

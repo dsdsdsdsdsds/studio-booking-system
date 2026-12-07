@@ -82,6 +82,8 @@ export const settings = pgTable('settings', {
   /** Whether an open request holds its slot until it expires; otherwise only confirmations block. */
   pendingRequestsBlock: boolean('pending_requests_block').notNull().default(false),
   requestExpiryHours: integer('request_expiry_hours').notNull().default(24),
+  /** Personal data of requests is removed this many days after the appointment or last status change. */
+  retentionDays: integer('retention_days').notNull().default(60),
   updatedAt: updatedAt(),
 })
 
@@ -213,10 +215,13 @@ export const requests = pgTable(
     studioId: uuid('studio_id').references(() => studios.id, { onDelete: 'set null' }),
     roomId: uuid('room_id').references(() => rooms.id, { onDelete: 'set null' }),
     // No separate customer base: contact data belongs to the request.
-    customerName: text('customer_name').notNull(),
-    customerEmail: text('customer_email').notNull(),
-    customerPhone: text('customer_phone').notNull(),
+    // `null` once removed by the retention run (see `personalDataRemovedAt`).
+    customerName: text('customer_name'),
+    customerEmail: text('customer_email'),
+    customerPhone: text('customer_phone'),
     message: text('message'),
+    /** Set when the retention run has removed the personal data that is no longer needed. */
+    personalDataRemovedAt: timestamp('personal_data_removed_at', { withTimezone: true }),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
     durationMinutes: integer('duration_minutes').notNull(),
