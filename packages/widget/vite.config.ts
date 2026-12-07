@@ -1,10 +1,11 @@
 import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 
-// Skeleton: library build of the Vue component. A Web Component build
-// (defineCustomElement) for third-party pages follows later (K9).
+// Library build of the Vue component; `pnpm dev` serves a preview page (index.html).
+// A Web Component build (defineCustomElement) for third-party pages follows later (K9).
 export default defineConfig({
   plugins: [vue()],
+  test: { environment: 'happy-dom' },
   build: {
     lib: {
       entry: 'src/index.ts',
