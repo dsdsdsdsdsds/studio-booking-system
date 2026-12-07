@@ -1,16 +1,33 @@
+import { DAY, HOUR, toZonedParts } from '@studio-booking/core'
+import type { EpochMs } from '@studio-booking/core'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { html } from 'hono/html'
-import type { HtmlEscapedString } from 'hono/utils/html'
 import { DEFAULT_LOCALE, localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import { verifyManageToken } from '../links/tokens'
+import { layout, respond, row } from './pages'
+import type { Page } from './pages'
 import { mailContext } from '../mail/delivery'
-import { formatAppointment, formatDeadline, formatMoney } from '../mail/format'
+import {
+  formatAppointment,
+  formatDate,
+  formatDeadline,
+  formatMoney,
+  formatTime,
+} from '../mail/format'
 import type { MailContext, MailSettings } from '../mail/templates'
 import type { RequestStatus } from '../requests/repository'
-import { RequestError, confirmRequest, declineRequest, markRequestPaid } from '../requests/service'
+import {
+  RequestError,
+  cancelRequest,
+  confirmRequest,
+  declineRequest,
+  markRequestPaid,
+  proposeAlternatives,
+} from '../requests/service'
+import { SlotsQueryError, parseBound, searchSlots } from '../slots/service'
 import type { RequestErrorCode, RequestsServiceDeps } from '../requests/service'
 
 export interface ActionsRouteOptions extends RequestsServiceDeps {
@@ -21,13 +38,11 @@ export interface ActionsRouteOptions extends RequestsServiceDeps {
   onMailQueued?: () => void
 }
 
-type Page = HtmlEscapedString | Promise<HtmlEscapedString>
-
 /** Wording of the operator pages per language (`settings.operator_locale`). */
 interface PageTexts {
   title: (reference: string) => string
   status: Record<RequestStatus, string>
-  done: Record<'confirmed' | 'declined' | 'paid', string>
+  done: Record<'confirmed' | 'declined' | 'paid' | 'proposed' | 'cancelled', string>
   failed: Record<RequestErrorCode, string>
   labels: Record<
     | 'status'
@@ -43,6 +58,8 @@ interface PageTexts {
     | 'message'
     | 'language'
     | 'sentBy'
+    | 'cancelledBy'
+    | 'proposals'
     | 'answerBy',
     string
   >
@@ -56,6 +73,21 @@ interface PageTexts {
   declineLabel: string
   decline: string
   markPaid: string
+  proposeLink: string
+  proposeTitle: string
+  proposeHint: string
+  proposeMessage: string
+  propose: string
+  noTimes: string
+  earlier: string
+  later: string
+  backToRequest: string
+  cancelHint: string
+  cancelMessage: string
+  cancel: string
+  cancelledBy: Record<'customer' | 'operator', string>
+  feeDue: string
+  refundDue: string
   invalidTitle: string
   invalidText: string
   tooLarge: string
@@ -76,6 +108,9 @@ const TEXTS: Record<Locale, PageTexts> = {
       confirmed: 'The request is confirmed. The confirmation is sent to the customer by e-mail.',
       declined: 'The request is declined. The refusal is sent to the customer by e-mail.',
       paid: 'The appointment is marked as paid.',
+      proposed: 'The proposals are sent to the customer by e-mail.',
+      cancelled:
+        'The appointment is cancelled. The customer is informed by e-mail. Remember to cancel the studio booking.',
     },
     failed: {
       conflict:
@@ -83,7 +118,8 @@ const TEXTS: Record<Locale, PageTexts> = {
       expired: 'Not possible: the answer deadline or the appointment has already passed.',
       not_open: 'Not possible: the request has already been processed.',
       not_found: 'This request does not exist (any more).',
-      slot_unavailable: 'This time is no longer available.',
+      slot_unavailable: 'Not sent: one of the chosen times is no longer available.',
+      invalid_alternatives: 'Please choose one to three times.',
     },
     labels: {
       status: 'Status',
@@ -99,6 +135,8 @@ const TEXTS: Record<Locale, PageTexts> = {
       message: 'Message',
       language: 'Language',
       sentBy: 'Sent by',
+      cancelledBy: 'Cancelled by',
+      proposals: 'Proposed',
       answerBy: 'Answer by',
     },
     minutes: 'min',
@@ -112,6 +150,23 @@ const TEXTS: Record<Locale, PageTexts> = {
     declineLabel: 'Message to the customer (optional, included in the refusal)',
     decline: 'Decline',
     markPaid: 'Mark as paid',
+    proposeLink: 'Propose other times instead',
+    proposeTitle: 'Propose other times',
+    proposeHint:
+      'Choose one to three times that are free right now. The customer gets them by e-mail and picks one; the requested time is then off the table.',
+    proposeMessage: 'Message to the customer (optional)',
+    propose: 'Send proposals',
+    noTimes: 'No free times in this week.',
+    earlier: '← Earlier',
+    later: 'Later →',
+    backToRequest: 'Back to the request',
+    cancelHint:
+      'Cancel this appointment? The customer is informed by e-mail and owes nothing. Please cancel the studio booking yourself.',
+    cancelMessage: 'Message to the customer (optional, e.g. an offer of another date)',
+    cancel: 'Cancel appointment',
+    cancelledBy: { customer: 'the customer', operator: 'you' },
+    feeDue: 'Cancelled too late: the full amount remains due.',
+    refundDue: 'Already paid: please refund the amount.',
     invalidTitle: 'Invalid link',
     invalidText: 'This link is invalid or has expired.',
     tooLarge: 'Too large',
@@ -130,6 +185,9 @@ const TEXTS: Record<Locale, PageTexts> = {
       confirmed: 'Die Anfrage ist bestätigt. Die Zusage geht per E-Mail an den Kunden.',
       declined: 'Die Anfrage ist abgelehnt. Die Absage geht per E-Mail an den Kunden.',
       paid: 'Der Termin ist als bezahlt markiert.',
+      proposed: 'Die Vorschläge gehen per E-Mail an den Kunden.',
+      cancelled:
+        'Der Termin ist storniert. Der Kunde wird per E-Mail informiert. Denk daran, die Studiobuchung zu stornieren.',
     },
     failed: {
       conflict:
@@ -137,7 +195,8 @@ const TEXTS: Record<Locale, PageTexts> = {
       expired: 'Nicht möglich: Die Antwortfrist oder der Termin ist bereits vorbei.',
       not_open: 'Nicht möglich: Die Anfrage wurde bereits bearbeitet.',
       not_found: 'Diese Anfrage gibt es nicht (mehr).',
-      slot_unavailable: 'Diese Zeit ist nicht mehr verfügbar.',
+      slot_unavailable: 'Nicht gesendet: Eine der gewählten Zeiten ist nicht mehr frei.',
+      invalid_alternatives: 'Bitte wähle eine bis drei Zeiten.',
     },
     labels: {
       status: 'Status',
@@ -153,6 +212,8 @@ const TEXTS: Record<Locale, PageTexts> = {
       message: 'Nachricht',
       language: 'Sprache',
       sentBy: 'Gesendet von',
+      cancelledBy: 'Storniert von',
+      proposals: 'Vorgeschlagen',
       answerBy: 'Antwortfrist',
     },
     minutes: 'Min.',
@@ -166,89 +227,27 @@ const TEXTS: Record<Locale, PageTexts> = {
     declineLabel: 'Nachricht an den Kunden (optional, steht in der Absage)',
     decline: 'Ablehnen',
     markPaid: 'Als bezahlt markieren',
+    proposeLink: 'Stattdessen andere Zeiten vorschlagen',
+    proposeTitle: 'Andere Zeiten vorschlagen',
+    proposeHint:
+      'Wähle eine bis drei Zeiten, die jetzt frei sind. Der Kunde erhält sie per E-Mail und wählt eine aus; die angefragte Zeit ist damit vom Tisch.',
+    proposeMessage: 'Nachricht an den Kunden (optional)',
+    propose: 'Vorschläge senden',
+    noTimes: 'In dieser Woche sind keine Zeiten frei.',
+    earlier: '← Früher',
+    later: 'Später →',
+    backToRequest: 'Zurück zur Anfrage',
+    cancelHint:
+      'Diesen Termin stornieren? Der Kunde wird per E-Mail informiert und schuldet nichts. Bitte storniere die Studiobuchung selbst.',
+    cancelMessage: 'Nachricht an den Kunden (optional, z. B. ein Ersatztermin)',
+    cancel: 'Termin stornieren',
+    cancelledBy: { customer: 'dem Kunden', operator: 'dir' },
+    feeDue: 'Zu spät storniert: Der volle Betrag bleibt geschuldet.',
+    refundDue: 'Bereits bezahlt: Bitte den Betrag zurückerstatten.',
     invalidTitle: 'Link ungültig',
     invalidText: 'Dieser Link ist ungültig oder abgelaufen.',
     tooLarge: 'Zu gross',
   },
-}
-
-function layout(locale: Locale, title: string, body: Page): Page {
-  return html`<!doctype html>
-    <html lang="${locale}">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="robots" content="noindex, nofollow" />
-        <title>${title}</title>
-        <style>
-          body {
-            font:
-              16px/1.5 system-ui,
-              sans-serif;
-            max-width: 34rem;
-            margin: 0 auto;
-            padding: 1rem;
-            color: #1c1c1c;
-            background: #fff;
-          }
-          h1 {
-            font-size: 1.3rem;
-          }
-          dl {
-            display: grid;
-            grid-template-columns: 8rem 1fr;
-            gap: 0.25rem 0.75rem;
-          }
-          dt {
-            color: #555;
-          }
-          dd {
-            margin: 0;
-            overflow-wrap: anywhere;
-          }
-          .notice {
-            padding: 0.75rem;
-            border-radius: 6px;
-            background: #e8f4ea;
-          }
-          .error {
-            background: #fbe9e7;
-          }
-          form {
-            margin: 1.25rem 0;
-          }
-          button {
-            font: inherit;
-            padding: 0.6rem 1rem;
-            border-radius: 6px;
-            border: 1px solid #1c1c1c;
-            background: #1c1c1c;
-            color: #fff;
-            cursor: pointer;
-          }
-          button.secondary {
-            background: #fff;
-            color: #1c1c1c;
-          }
-          textarea {
-            font: inherit;
-            width: 100%;
-            box-sizing: border-box;
-            margin: 0.25rem 0 0.5rem;
-          }
-        </style>
-      </head>
-      <body>
-        ${body}
-      </body>
-    </html>`
-}
-
-function row(label: string, value: string | null | undefined): Page | '' {
-  return value
-    ? html`<dt>${label}</dt>
-        <dd>${value}</dd>`
-    : ''
 }
 
 function managePage(
@@ -264,7 +263,20 @@ function managePage(
   const open = request.status === 'requested'
   const overdue =
     open && ((request.expiresAt !== null && request.expiresAt <= now) || request.startsAt <= now)
-  const awaitingPayment = request.status === 'confirmed' && request.paymentStatus === 'open'
+  const owed =
+    request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
+  const awaitingPayment = owed && request.paymentStatus === 'open'
+  const cancellable = request.status === 'confirmed' && request.startsAt > now
+  const refundDue =
+    request.status === 'cancelled' && !request.cancellationFee && request.paymentStatus === 'paid'
+  const base = context.manageUrl.slice(context.manageUrl.indexOf('/a/'))
+  const cancelForm = html`<form method="post">
+    <input type="hidden" name="action" value="cancel" />
+    <p>${t.cancelHint}</p>
+    <label for="cancel-message">${t.cancelMessage}</label>
+    <textarea id="cancel-message" name="message" rows="3" maxlength="1000"></textarea>
+    <button type="submit" class="secondary">${t.cancel}</button>
+  </form>`
 
   const confirmForm = html`<form method="post">
     <input type="hidden" name="action" value="confirm" />
@@ -296,10 +308,8 @@ function managePage(
         ${row(t.labels.location, location.name)}
         ${row(t.labels.studio, studio ? `${studio.name}${room ? `, ${room.name}` : ''}` : null)}
         ${row(t.labels.price, formatMoney(request.amountRappen, request.currency))}
-        ${row(
-          t.labels.payment,
-          request.status === 'confirmed' ? t.payment[request.paymentStatus] : null,
-        )}
+        ${row(t.labels.payment, owed ? t.payment[request.paymentStatus] : null)}
+        ${row(t.labels.cancelledBy, request.cancelledBy ? t.cancelledBy[request.cancelledBy] : null)}
         ${row(t.labels.name, request.customerName)} ${row(t.labels.email, request.customerEmail)}
         ${row(t.labels.phone, request.customerPhone)} ${row(t.labels.message, request.message)}
         ${row(t.labels.language, t.languages[request.locale])}
@@ -320,6 +330,26 @@ function managePage(
             </p>`
           : ''
       }
+      ${
+        context.proposals.length > 0
+          ? html`<h2>${t.labels.proposals}</h2>
+              <ul>
+                ${context.proposals.map(
+                  ({ proposal, location: at }) =>
+                    html`<li>
+                      ${formatAppointment(proposal.startsAt, proposal.endsAt, at.timezone, locale)},
+                      ${at.name}
+                    </li>`,
+                )}
+              </ul>`
+          : ''
+      }
+      ${
+        request.status === 'cancelled' && request.cancellationFee
+          ? html`<p class="notice">${t.feeDue}</p>`
+          : ''
+      }
+      ${refundDue ? html`<p class="notice error">${t.refundDue}</p>` : ''}
       ${overdue ? html`<p class="notice error">${t.failed.expired}</p>` : ''}
       ${
         open && !overdue
@@ -328,6 +358,8 @@ function managePage(
             : html`${confirmForm}${declineForm}`
           : ''
       }
+      ${open && !overdue ? html`<p><a href="${base}/alternatives">${t.proposeLink}</a></p>` : ''}
+      ${cancellable ? cancelForm : ''}
       ${
         awaitingPayment
           ? html`<form method="post">
@@ -339,16 +371,10 @@ function managePage(
   )
 }
 
-function respond(c: Context, page: Page, status: 200 | 404 = 200) {
-  // The page shows customer data: never cache it, never leak the link as referrer.
-  c.header('Cache-Control', 'no-store')
-  c.header('Referrer-Policy', 'no-referrer')
-  c.header('X-Robots-Tag', 'noindex, nofollow')
-  c.header(
-    'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'",
-  )
-  return c.html(page, status)
+/** `YYYY-MM-DD` of an instant in the given time zone. */
+function dayOf(instant: EpochMs, timezone: string): string {
+  const p = toZonedParts(instant, timezone)
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
 }
 
 const invalidLink = (locale: Locale) =>
@@ -377,13 +403,154 @@ export function actionsRoute(options: ActionsRouteOptions) {
     return { context, locale }
   }
 
+  /** Free times of one week for the offer of the request, at every active location. */
+  const weekOfSlots = async (context: MailContext, from: string | undefined) => {
+    const timezone = context.config.timezone
+    const start = (() => {
+      try {
+        if (from) return parseBound(from, timezone, 'from')
+      } catch {
+        // An unreadable date falls back to the requested day.
+      }
+      return parseBound(dayOf(context.request.startsAt, timezone), timezone, 'from')
+    })()
+    const { slots, locations } = await searchSlots(
+      options,
+      { tenantSlug: options.tenantSlug, offer: context.offer.slug },
+      () => ({ start, end: start + 7 * DAY }),
+    )
+    return { start, slots, locations, timezone }
+  }
+
   return new Hono()
+    .get('/:token/alternatives', async (c) => {
+      const { context, locale } = await load(c)
+      if (!context) return respond(c, invalidLink(locale), 404)
+      const t = TEXTS[locale]
+      const { request } = context
+      const base = new URL(c.req.url).pathname.replace(/\/alternatives$/, '')
+      const answerable =
+        request.status === 'requested' &&
+        (request.expiresAt === null || request.expiresAt > options.now()) &&
+        request.startsAt > options.now()
+      if (!answerable) return c.redirect(`${base}?failed=not_open`, 303)
+
+      let week: Awaited<ReturnType<typeof weekOfSlots>>
+      try {
+        week = await weekOfSlots(context, c.req.query('from'))
+      } catch {
+        // The offer cannot be requested any more: nothing to propose.
+        return c.redirect(`${base}?failed=not_open`, 303)
+      }
+      const byDay = new Map<string, typeof week.slots>()
+      for (const slot of week.slots) {
+        const zone = week.locations.find((l) => l.id === slot.locationId)?.timezone ?? week.timezone
+        const day = formatDate(slot.start, zone, locale)
+        byDay.set(day, [...(byDay.get(day) ?? []), slot])
+      }
+      const shift = (days: number) => dayOf(week.start + days * DAY + 12 * HOUR, week.timezone)
+      return respond(
+        c,
+        layout(
+          locale,
+          t.proposeTitle,
+          html`<h1>${t.proposeTitle}</h1>
+            <p class="muted">
+              ${t.title(request.reference)}:
+              ${formatAppointment(
+                request.startsAt,
+                request.endsAt,
+                context.location.timezone,
+                locale,
+              )},
+              ${context.location.name}
+            </p>
+            <p>${t.proposeHint}</p>
+            <nav>
+              <a href="${base}/alternatives?from=${shift(-7)}">${t.earlier}</a>
+              <a href="${base}/alternatives?from=${shift(7)}">${t.later}</a>
+            </nav>
+            <form method="post">
+              ${byDay.size === 0 ? html`<p>${t.noTimes}</p>` : ''}
+              ${[...byDay].map(
+                ([day, slots]) =>
+                  html`<h3>${day}</h3>
+                    ${week.locations
+                      .filter((l) => slots.some((s) => s.locationId === l.id))
+                      .map(
+                        (l) =>
+                          html`<p>
+                            <span class="muted">${l.name}</span><br />
+                            ${slots
+                              .filter((s) => s.locationId === l.id)
+                              .map(
+                                (s) =>
+                                  html`<label class="check"
+                                    ><input
+                                      type="checkbox"
+                                      name="slot"
+                                      value="${l.slug}|${new Date(s.start).toISOString()}"
+                                    />
+                                    ${formatTime(s.start, l.timezone)}</label
+                                  > `,
+                              )}
+                          </p>`,
+                      )}`,
+              )}
+              <label for="message">${t.proposeMessage}</label>
+              <textarea id="message" name="message" rows="3" maxlength="1000"></textarea>
+              <button type="submit">${t.propose}</button>
+            </form>
+            <p><a href="${base}">${t.backToRequest}</a></p>`,
+        ),
+      )
+    })
+    .post(
+      '/:token/alternatives',
+      bodyLimit({
+        maxSize: 16 * 1024,
+        onError: (c) => c.text(TEXTS[DEFAULT_LOCALE].tooLarge, 413),
+      }),
+      async (c) => {
+        const { context, locale } = await load(c)
+        if (!context) return respond(c, invalidLink(locale), 404)
+        const base = new URL(c.req.url).pathname.replace(/\/alternatives$/, '')
+        const form = await c.req.parseBody({ all: true })
+        const chosen = [form.slot ?? []].flat().filter((v): v is string => typeof v === 'string')
+        const choices = chosen.map((value) => {
+          const [location = '', start = ''] = value.split('|')
+          return { location, start: Date.parse(start) }
+        })
+        if (choices.some((choice) => Number.isNaN(choice.start))) {
+          return c.redirect(`${base}?failed=invalid_alternatives`, 303)
+        }
+        const message = typeof form.message === 'string' ? form.message.trim() : ''
+        try {
+          await proposeAlternatives(options, {
+            tenantSlug: options.tenantSlug,
+            requestId: context.request.id,
+            choices,
+            ...(message ? { message: message.slice(0, 1000) } : {}),
+          })
+        } catch (error) {
+          if (error instanceof RequestError || error instanceof SlotsQueryError) {
+            return c.redirect(`${base}?failed=${error.code}`, 303)
+          }
+          throw error
+        }
+        options.onMailQueued?.()
+        return c.redirect(`${base}?done=proposed`, 303)
+      },
+    )
     .get('/:token', async (c) => {
       const { context, locale } = await load(c)
       if (!context) return respond(c, invalidLink(locale), 404)
       const t = TEXTS[locale]
       const done = t.done[(c.req.query('done') ?? '') as keyof PageTexts['done']]
-      const failed = t.failed[(c.req.query('failed') ?? '') as RequestErrorCode]
+      const failedCode = c.req.query('failed')
+      const failed = failedCode
+        ? (t.failed[failedCode as RequestErrorCode] ?? t.failed.not_open)
+        : undefined
       const notice = done
         ? html`<p class="notice">${done}</p>`
         : failed
@@ -419,6 +586,16 @@ export function actionsRoute(options: ActionsRouteOptions) {
           if (form.action === 'paid') {
             await markRequestPaid(options, input)
             return back('done=paid')
+          }
+          if (form.action === 'cancel') {
+            const message = typeof form.message === 'string' ? form.message.trim() : ''
+            await cancelRequest(options, {
+              ...input,
+              by: 'operator',
+              ...(message ? { message: message.slice(0, 1000) } : {}),
+            })
+            options.onMailQueued?.()
+            return back('done=cancelled')
           }
         } catch (error) {
           if (error instanceof RequestError) return back(`failed=${error.code}`)

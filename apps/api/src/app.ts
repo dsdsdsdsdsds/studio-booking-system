@@ -3,6 +3,7 @@ import { cors } from 'hono/cors'
 import { actionsRoute } from './routes/actions'
 import type { ActionsRouteOptions } from './routes/actions'
 import { configRoute } from './routes/config'
+import { customerRoute } from './routes/customer'
 import { assistantGuideRoute, openApiRoute } from './routes/docs'
 import { requestsRoute } from './routes/requests'
 import type { RequestsRouteOptions } from './routes/requests'
@@ -28,6 +29,8 @@ export function createApp(options: AppOptions) {
   app.route('/v1/requests', requestsRoute(options))
   // Pages behind the operator's signed links; deliberately outside /v1 and without CORS.
   app.route('/a', actionsRoute(options))
+  // The customer's own page (accept an alternative, cancel), also behind a signed link.
+  app.route('/r', customerRoute(options))
 
   app.onError((error, c) => {
     console.error(error)
