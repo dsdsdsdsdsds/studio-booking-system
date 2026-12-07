@@ -33,6 +33,21 @@ pnpm dev                             # API auf http://localhost:3000
 curl 'http://localhost:3000/v1/slots?locations=zug,zuerich&offer=einzelstunde'
 ```
 
+Eine Anfrage absenden (`start` genau so, wie ihn `/v1/slots` liefert):
+
+```sh
+curl -X POST http://localhost:3000/v1/requests -H 'content-type: application/json' -d '{
+  "location": "zug", "offer": "einzelstunde", "start": "2026-12-09T09:00:00.000Z",
+  "name": "Anna Muster", "email": "anna@example.org", "phone": "+41 79 000 00 00",
+  "message": "optional", "consent": true
+}'
+```
+
+Antworten: `201` mit Anfragenummer und Antwortfrist, `200` bei doppeltem Absenden derselben
+Anfrage, `400` bei ungültigen Angaben (mit `field`), `404` bei unbekanntem Angebot oder Standort,
+`409` wenn die Zeit nicht (mehr) anfragbar ist, `429` bei zu vielen Versuchen. Das Formular muss ein
+verstecktes Feld `website` leer mitsenden (Spamschutz).
+
 Für die lokale Entwicklung legt der Seed mit `SEED_DEV_CALENDARS=true` (in `.env.example`
 gesetzt) Platzhalter-Kalenderquellen an, und `CALENDAR_PROVIDER=fixture` liefert dazu erfundene
 Daten (täglich 08:00–18:00 verfügbar, Räume frei). Ohne den Schalter gibt es keine Kalenderquellen
@@ -104,5 +119,8 @@ nur lesend), Zwischenspeicher mit Rückfall auf den letzten guten Stand, `CALEND
 Getestet ist sie mit Beispiel-Feeds und einem gefälschten HTTP-Client sowie von Hand gegen einen
 lokalen Feed-Server; **der Test gegen echte Kalender steht aus** (siehe «Kalender anbinden»).
 `pnpm lint`, `pnpm typecheck`, `pnpm test` und `pnpm format:check` sind grün.
-Noch nicht umgesetzt: Kalenderquellen erfassen, Anfrage absenden, E-Mails, QR-Rechnung, Deployment.
+Anfragen können abgesendet und gespeichert werden; bestätigen und ablehnen geht erst per Code,
+und **es werden noch keine E-Mails verschickt** – also noch nicht produktiv schalten.
+Noch nicht umgesetzt: E-Mails mit signierten Links, Formular im Widget, Kalenderquellen erfassen,
+QR-Rechnung, Deployment.
 Details im Abschnitt «Stand» in [CLAUDE.md](CLAUDE.md).

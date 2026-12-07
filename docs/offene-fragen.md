@@ -36,10 +36,10 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 8. **Code-Stil:** Der Nuxt-Kickstart (`pw-nuxt-kickstart`) lag in dieser Session nicht vor. Prettier
    ist mit `semi: false`, `singleQuote: true`, `printWidth: 100` angenommen – bitte mit dem
    Kickstart abgleichen.
-9. **Parallelität** (Abschnitt 12): Der Schutz gegen zwei gleichzeitige Anfragen für denselben Slot
-   (z. B. Exclusion Constraint oder serialisierte Transaktion) kommt mit «Anfrage absenden».
-   Seit Frage 19 verschoben auf das **Bestätigen**: Beim Bestätigen muss geprüft werden, dass der
-   Slot (inkl. Reisezeit-Puffer) noch frei ist, und zwei Bestätigungen dürfen sich nicht kreuzen.
+9. **Parallelität** (Abschnitt 12): umgesetzt (2026-12-07). Bestätigen prüft in einer je Mandant
+   serialisierten Transaktion, dass kein anderer bestätigter Termin überlappt oder zu wenig
+   Reisezeit lässt; von zwei gleichzeitigen Bestätigungen gewinnt genau eine. Halten offene
+   Anfragen ihren Slot (`pending_requests_block`), gilt dasselbe schon beim Absenden.
 10. **Mandanten-Isolation in der DB:** Fremdschlüssel prüfen `tenant_id` noch nicht mit
     (zusammengesetzte Schlüssel oder Row Level Security). Für einen Mandanten unkritisch, vor dem
     SaaS-Ausbau zu entscheiden.
@@ -94,6 +94,41 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     die Öffnungszeiten der Studios. Eigene Arbeitszeiten (z. B. je Wochentag) sollen später in
     einer Oberfläche gepflegt werden können statt über einen Kalender. Kein Teil des Lean Starts,
     noch nicht gebaut.
+
+### Anfrage absenden (neu, 2026-12-07)
+
+21. **Noch keine E-Mails, kein Zugang zum Bestätigen:** `POST /v1/requests` speichert die Anfrage,
+    aber weder Kunde noch Betreiberin werden benachrichtigt, und Bestätigen/Ablehnen gibt es nur
+    als Funktion im Code. Beides kommt mit den E-Mails und signierten Links. Bis dahin nicht
+    produktiv schalten.
+22. **Rate-Limit hinter einem Proxy:** Gezählt wird je Client-Adresse (5 Versuche pro 10 min).
+    Läuft die API hinter einem Reverse Proxy, muss `CLIENT_IP_HEADER` gesetzt sein, sonst teilen
+    sich alle Besucher ein Limit. Beim Deployment festlegen. Das Limit liegt im Arbeitsspeicher
+    einer Instanz.
+23. **Aufbewahrung der Kundendaten** (vgl. Frage 7): Mit dem Absenden werden jetzt Name, E-Mail,
+    Telefon und Nachricht gespeichert, auch von abgelehnten und abgelaufenen Anfragen. Eine
+    Löschfrist und ein Löschlauf fehlen noch – vor dem produktiven Start festlegen.
+
+## Annahmen beim Absenden und Bestätigen
+
+- **Anfragbar ist nur, was jetzt angeboten würde:** Beim Absenden wird der Slot aus aktuellen
+  Kalendern und Terminen neu berechnet (inkl. Vorlauf, Raster, Dauer). Ist ein Kalender gerade
+  nicht lesbar, wird die Anfrage abgelehnt (409), nicht auf Verdacht angenommen.
+- **Gespeichert wird** das zum Zeitpunkt der Anfrage vorgesehene Studio samt Raum, Dauer und Preis
+  des Angebots sowie die Antwortfrist (`request_expiry_hours`, Standard 24 h). Zahlungsstatus
+  «offen», ausser das Studio rechnet selbst ab.
+- **Doppeltes Absenden:** Dieselbe E-Mail-Adresse (ohne Gross-/Kleinschreibung) für denselben
+  Termin und dasselbe Angebot ergibt keine zweite Anfrage; die bestehende wird zurückgegeben.
+- **Bestätigen liest die Kalender nicht erneut:** Geprüft werden nur die eigenen bestätigten
+  Termine inkl. Reisezeit. Der Raum-Kalender zeigt den Raum nach der eigenen Studiobuchung ja
+  bereits als belegt. Ein «Blockiert»-Eintrag, der nach der Anfrage dazukam, verhindert das
+  Bestätigen also nicht.
+- **Nicht bestätigbar** sind Anfragen nach Ablauf der Antwortfrist oder nach dem Terminbeginn.
+- **Abgelaufen** wird alle 5 Minuten geprüft (im laufenden API-Prozess).
+- **Die Antwort an den Kunden** enthält Anfragenummer, Zeit, Standort, Angebot und Antwortfrist,
+  nie Studio, Adresse oder interne IDs (K8). Die Anfragenummer ist zufällig (z. B. `A-7K3M9Q`).
+- **Spamschutz (K7):** verstecktes Feld `website` (ausgefüllt ⇒ Antwort wie Erfolg, nichts
+  gespeichert) und Rate-Limit. Einzeilige Felder dürfen keine Zeilenumbrüche enthalten.
 
 ## Annahmen in der Kalender-Anbindung
 

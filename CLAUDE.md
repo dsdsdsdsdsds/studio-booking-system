@@ -61,8 +61,18 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
       `in-memory.ts` (Tests, Dev-Fixture, «Unavailable»).
     - `fetch` und Uhr werden injiziert; Tests laufen gegen `test/calendar/feeds/` und einen
       gefälschten HTTP-Client, nie gegen das Netz.
-  - `src/routes/` – dünne HTTP-Schicht. `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`
+  - `src/requests/` – Anfragen. `service.ts`: `submitRequest` (Slot wird aus aktuellen Daten neu
+    berechnet; nur ein jetzt angebotener Slot ist anfragbar), `confirmRequest`, `declineRequest`,
+    `expireRequests`. `repository.ts`: `RequestsRepository` mit `ConflictGuard` – die
+    Konfliktprüfung (`isFreeOfCommitments` aus dem Core) läuft in derselben Transaktion wie der
+    Schreibzugriff, je Mandant serialisiert (Postgres: `pg_advisory_xact_lock`).
+    Bestätigen prüft nur eigene bestätigte Termine inkl. Reisezeit, **nicht** erneut die Kalender
+    (die Betreiberin hat den Raum dann schon selbst gebucht).
+  - `src/routes/` – dünne HTTP-Schicht. `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`,
+    `POST /v1/requests` (Zod, Honeypot-Feld `website`, Rate-Limit je Client, Body max. 16 KB).
+    Bestätigen/Ablehnen haben noch **keinen** HTTP-Zugang (kommt mit den signierten Links).
   - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`,
+    `DrizzleRequestsRepository`, `commitments.ts` (gemeinsame Abfrage der Termine),
     `DrizzleCalendarSyncRepository` (Sync-Status je Kalenderquelle).
     Migrationen in `apps/api/drizzle/` (von `drizzle-kit generate` erzeugt, nie von Hand editieren).
 - `packages/widget` – Buchungsformular (Vue), später zusätzlich als Web Component. Nur Gerüst.
@@ -83,7 +93,8 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
 - Ein nicht lesbarer oder nicht parsbarer Feed ist ein Fehler (Exception), nie eine leere Liste.
 - Umgebungsvariablen: `CALENDAR_PROVIDER` (`live` | `fixture` | sonst sicher),
   `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`,
-  `CALENDAR_CACHE_TTL_SECONDS`, `CALENDAR_FETCH_TIMEOUT_MS` (siehe `apps/api/.env.example`).
+  `CALENDAR_CACHE_TTL_SECONDS`, `CALENDAR_FETCH_TIMEOUT_MS`, für das Rate-Limit hinter einem
+  Proxy `CLIENT_IP_HEADER` (siehe `apps/api/.env.example`).
 
 ## Datenmodell
 
@@ -150,7 +161,15 @@ Kalender.
   (Migration `0003_fast_nebula.sql`). Google liefert dafür neu den Antwortstatus der Teilnehmer
   (ohne Namen). Alle vier Migrationen gegen lokales Postgres angewendet (bestehende und leere DB).
   Umschalten vorerst nur direkt in der DB. Gegen lokales Postgres geprüft.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 67 Tests, api 112).
+- «Anfrage absenden»: `POST /v1/requests`, Speichern mit Statusprotokoll, Bestätigen/Ablehnen/
+  Ablaufen als Service-Funktionen (Details oben). Keine Schemaänderung. Öffentliche Antwort ohne
+  Studio, Adresse und interne IDs. Ablauf-Prüfung alle 5 min in `index.ts`. Das Postgres-Repository
+  hat keine automatischen Tests; von Hand gegen lokales Postgres geprüft, inkl. gleichzeitiger
+  Anfragen und gleichzeitiger Bestätigungen (nur eine gewinnt).
+- **Es werden noch keine E-Mails verschickt:** Eine Anfrage wird gespeichert, aber niemand wird
+  benachrichtigt, und bestätigen lässt sie sich nur per Code. Nicht produktiv schalten, bevor die
+  E-Mails mit signierten Links stehen.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 166).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -163,5 +182,6 @@ Kalender.
 - Schemaänderungen: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
-README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), «Anfrage absenden», E-Mails mit signierten
-Links, QR-Rechnung, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–18).
+README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), E-Mails mit signierten Links
+(Benachrichtigung, Bestätigen/Ablehnen, Kundentexte), Widget ans Formular anbinden, QR-Rechnung,
+Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–23).
