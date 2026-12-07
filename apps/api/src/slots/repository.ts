@@ -24,6 +24,8 @@ export interface StudioConfig {
   /** Approximate location shown before the confirmation (K8); never the address. */
   areaDescription: string | null
   openingHours: OpeningHours[]
+  /** `via_studio` = the studio charges the customer; no payment status is kept here. */
+  paymentRoute: 'direct' | 'via_studio'
   rooms: RoomConfig[]
 }
 
@@ -43,6 +45,8 @@ export interface TenantConfig {
   tenantId: string
   timezone: string
   settings: AvailabilitySettings
+  /** An unanswered request expires after this many hours (answer deadline for the customer). */
+  requestExpiryHours: number
   offers: OfferConfig[]
   /** In display order. */
   locations: LocationConfig[]

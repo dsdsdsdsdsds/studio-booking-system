@@ -1,18 +1,10 @@
 import type { Commitment, Interval } from '@studio-booking/core'
-import { and, asc, eq, gt, inArray, lt } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import type { CalendarSource } from '../calendar/provider'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import type { Db } from './client'
-import {
-  calendarSources,
-  locations,
-  offers,
-  requests,
-  rooms,
-  settings,
-  studios,
-  tenants,
-} from './schema'
+import { selectCommitments } from './commitments'
+import { calendarSources, locations, offers, rooms, settings, studios, tenants } from './schema'
 
 /** Reads the configuration and the commitments of a tenant from Postgres. */
 export class DrizzleSlotsRepository implements SlotsRepository {
@@ -69,6 +61,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
         travelBufferMinutes: rules.travelBufferMinutes,
         feedMaxAgeMinutes: rules.feedMaxAgeMinutes,
       },
+      requestExpiryHours: rules.requestExpiryHours,
       offers: offerRows.map((offer) => ({
         id: offer.id,
         slug: offer.slug,
@@ -99,6 +92,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
             priority: studio.priority,
             areaDescription: studio.areaDescription,
             openingHours: studio.openingHours,
+            paymentRoute: studio.paymentRoute,
             rooms: roomRows
               .filter((room) => room.studioId === studio.id)
               .map((room) => ({
@@ -115,35 +109,6 @@ export class DrizzleSlotsRepository implements SlotsRepository {
   }
 
   async loadCommitments(tenantId: string, range: Interval): Promise<Commitment[]> {
-    const rows = await this.db
-      .select({
-        locationId: requests.locationId,
-        startsAt: requests.startsAt,
-        endsAt: requests.endsAt,
-        status: requests.status,
-        expiresAt: requests.expiresAt,
-      })
-      .from(requests)
-      .where(
-        and(
-          eq(requests.tenantId, tenantId),
-          inArray(requests.status, ['requested', 'confirmed']),
-          gt(requests.endsAt, new Date(range.start)),
-          lt(requests.startsAt, new Date(range.end)),
-        ),
-      )
-
-    return rows.map((row): Commitment => {
-      const base = {
-        locationId: row.locationId,
-        start: row.startsAt.getTime(),
-        end: row.endsAt.getTime(),
-      }
-      if (row.status === 'confirmed') return { ...base, kind: 'confirmed' }
-      // An open request without an expiry time blocks until it is processed.
-      return row.expiresAt
-        ? { ...base, kind: 'pending', expiresAt: row.expiresAt.getTime() }
-        : { ...base, kind: 'pending' }
-    })
+    return selectCommitments(this.db, tenantId, range)
   }
 }

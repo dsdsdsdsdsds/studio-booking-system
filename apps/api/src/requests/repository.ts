@@ -1,0 +1,88 @@
+import type { Commitment, EpochMs, Interval } from '@studio-booking/core'
+
+export type RequestStatus =
+  'requested' | 'confirmed' | 'declined' | 'alternative_proposed' | 'expired' | 'cancelled'
+
+export type PaymentStatus = 'not_applicable' | 'open' | 'paid'
+
+/** A stored request. Contact data belongs to the request; there is no customer base. */
+export interface RequestRecord {
+  id: string
+  tenantId: string
+  /** Human-readable request number. */
+  reference: string
+  locationId: string
+  offerId: string
+  /** Intended studio and room at the time of the request. */
+  studioId: string | null
+  roomId: string | null
+  customerName: string
+  customerEmail: string
+  customerPhone: string
+  message: string | null
+  startsAt: EpochMs
+  endsAt: EpochMs
+  durationMinutes: number
+  status: RequestStatus
+  /** Answer deadline while the request is open. */
+  expiresAt: EpochMs | null
+  amountRappen: number
+  currency: string
+  paymentStatus: PaymentStatus
+  createdAt: EpochMs
+}
+
+export type NewRequest = Omit<RequestRecord, 'id' | 'status'>
+
+/**
+ * Check that must hold at the moment of writing. The repository loads the commitments
+ * overlapping `range` and calls `isFree` inside the same transaction, serialised per tenant,
+ * so that two simultaneous writes cannot both pass (Pflichtenheft, section 12, «Parallelität»).
+ */
+export interface ConflictGuard {
+  range: Interval
+  isFree: (commitments: Commitment[]) => boolean
+}
+
+export type CreateRequestResult =
+  { ok: true; request: RequestRecord } | { ok: false; reason: 'conflict' | 'duplicate_reference' }
+
+export interface StatusChange {
+  from: RequestStatus
+  to: RequestStatus
+  at: EpochMs
+  note?: string
+  /** Commitments are loaded without the request itself. */
+  guard?: ConflictGuard
+}
+
+export type ChangeStatusResult =
+  | { ok: true; request: RequestRecord }
+  | { ok: false; reason: 'not_found' | 'wrong_status' | 'conflict' }
+
+/** Storage of requests. Every method is scoped to one tenant. */
+export interface RequestsRepository {
+  /** An open request of the same customer (e-mail, case-insensitive) for the same appointment. */
+  findOpenDuplicate(
+    tenantId: string,
+    key: { locationId: string; offerId: string; startsAt: EpochMs; customerEmail: string },
+  ): Promise<RequestRecord | null>
+  /** Stores the request with status `requested` and logs the status. */
+  createRequest(request: NewRequest, guard: ConflictGuard | null): Promise<CreateRequestResult>
+  findRequest(tenantId: string, id: string): Promise<RequestRecord | null>
+  /** Changes the status if it is still `change.from`, and logs the change. */
+  changeStatus(tenantId: string, id: string, change: StatusChange): Promise<ChangeStatusResult>
+  /** Sets open requests whose deadline has passed to `expired`; returns them. */
+  expireOpenRequests(tenantId: string, now: EpochMs): Promise<RequestRecord[]>
+}
+
+/** How a request occupies the trainer, if at all. */
+export function toCommitment(request: RequestRecord): Commitment | null {
+  const base = { locationId: request.locationId, start: request.startsAt, end: request.endsAt }
+  if (request.status === 'confirmed') return { ...base, kind: 'confirmed' }
+  if (request.status !== 'requested') return null
+  // An open request without an expiry time counts until it is processed.
+  return request.expiresAt === null
+    ? { ...base, kind: 'pending' }
+    : { ...base, kind: 'pending', expiresAt: request.expiresAt }
+}

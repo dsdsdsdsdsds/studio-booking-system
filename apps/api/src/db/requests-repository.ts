@@ -1,0 +1,222 @@
+import type { EpochMs } from '@studio-booking/core'
+import { and, eq, isNotNull, lte, sql } from 'drizzle-orm'
+import type {
+  ChangeStatusResult,
+  ConflictGuard,
+  CreateRequestResult,
+  NewRequest,
+  RequestRecord,
+  RequestsRepository,
+  StatusChange,
+} from '../requests/repository'
+import type { Db } from './client'
+import { selectCommitments } from './commitments'
+import type { Executor } from './commitments'
+import { requestEvents, requests } from './schema'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const UNIQUE_VIOLATION = '23505'
+
+function toRecord(row: typeof requests.$inferSelect): RequestRecord {
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    reference: row.reference,
+    locationId: row.locationId,
+    offerId: row.offerId,
+    studioId: row.studioId,
+    roomId: row.roomId,
+    customerName: row.customerName,
+    customerEmail: row.customerEmail,
+    customerPhone: row.customerPhone,
+    message: row.message,
+    startsAt: row.startsAt.getTime(),
+    endsAt: row.endsAt.getTime(),
+    durationMinutes: row.durationMinutes,
+    status: row.status,
+    expiresAt: row.expiresAt?.getTime() ?? null,
+    amountRappen: row.amountRappen,
+    currency: row.currency,
+    paymentStatus: row.paymentStatus,
+    createdAt: row.createdAt.getTime(),
+  }
+}
+
+function isReferenceCollision(error: unknown): boolean {
+  // Depending on the driver layer the Postgres error is the error itself or its cause.
+  const candidates = [error, (error as { cause?: unknown } | null)?.cause]
+  return candidates.some((e) => {
+    const pg = e as { code?: unknown; constraint_name?: unknown } | null | undefined
+    return pg?.code === UNIQUE_VIOLATION && pg.constraint_name === 'requests_tenant_reference_key'
+  })
+}
+
+/**
+ * Serialises guarded writes of one tenant until the end of the transaction, so that the conflict
+ * check and the write cannot interleave with another guarded write.
+ */
+async function lockTenant(tx: Executor, tenantId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${tenantId}, 0))`)
+}
+
+async function passes(
+  tx: Executor,
+  tenantId: string,
+  guard: ConflictGuard | null | undefined,
+  excludeRequestId?: string,
+): Promise<boolean> {
+  if (!guard) return true
+  await lockTenant(tx, tenantId)
+  return guard.isFree(await selectCommitments(tx, tenantId, guard.range, excludeRequestId))
+}
+
+/** Requests in Postgres. Every query filters by `tenant_id`. */
+export class DrizzleRequestsRepository implements RequestsRepository {
+  constructor(private readonly db: Db) {}
+
+  async findOpenDuplicate(
+    tenantId: string,
+    key: { locationId: string; offerId: string; startsAt: EpochMs; customerEmail: string },
+  ): Promise<RequestRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(requests)
+      .where(
+        and(
+          eq(requests.tenantId, tenantId),
+          eq(requests.status, 'requested'),
+          eq(requests.locationId, key.locationId),
+          eq(requests.offerId, key.offerId),
+          eq(requests.startsAt, new Date(key.startsAt)),
+          sql`lower(${requests.customerEmail}) = ${key.customerEmail.toLowerCase()}`,
+        ),
+      )
+      .limit(1)
+    return row ? toRecord(row) : null
+  }
+
+  async createRequest(
+    request: NewRequest,
+    guard: ConflictGuard | null,
+  ): Promise<CreateRequestResult> {
+    try {
+      return await this.db.transaction(async (tx): Promise<CreateRequestResult> => {
+        if (!(await passes(tx, request.tenantId, guard))) return { ok: false, reason: 'conflict' }
+        const createdAt = new Date(request.createdAt)
+        const [row] = await tx
+          .insert(requests)
+          .values({
+            tenantId: request.tenantId,
+            reference: request.reference,
+            locationId: request.locationId,
+            offerId: request.offerId,
+            studioId: request.studioId,
+            roomId: request.roomId,
+            customerName: request.customerName,
+            customerEmail: request.customerEmail,
+            customerPhone: request.customerPhone,
+            message: request.message,
+            startsAt: new Date(request.startsAt),
+            endsAt: new Date(request.endsAt),
+            durationMinutes: request.durationMinutes,
+            status: 'requested',
+            expiresAt: request.expiresAt === null ? null : new Date(request.expiresAt),
+            amountRappen: request.amountRappen,
+            currency: request.currency,
+            paymentStatus: request.paymentStatus,
+            createdAt,
+            updatedAt: createdAt,
+          })
+          .returning()
+        if (!row) throw new Error('Insert returned no row')
+        await tx.insert(requestEvents).values({
+          tenantId: request.tenantId,
+          requestId: row.id,
+          fromStatus: null,
+          toStatus: 'requested',
+          createdAt,
+        })
+        return { ok: true, request: toRecord(row) }
+      })
+    } catch (error) {
+      if (isReferenceCollision(error)) return { ok: false, reason: 'duplicate_reference' }
+      throw error
+    }
+  }
+
+  async findRequest(tenantId: string, id: string): Promise<RequestRecord | null> {
+    if (!UUID.test(id)) return null
+    const [row] = await this.db
+      .select()
+      .from(requests)
+      .where(and(eq(requests.tenantId, tenantId), eq(requests.id, id)))
+    return row ? toRecord(row) : null
+  }
+
+  async changeStatus(
+    tenantId: string,
+    id: string,
+    change: StatusChange,
+  ): Promise<ChangeStatusResult> {
+    if (!UUID.test(id)) return { ok: false, reason: 'not_found' }
+    return this.db.transaction(async (tx): Promise<ChangeStatusResult> => {
+      // The tenant lock comes first, so that all guarded writes take their locks in one order.
+      if (change.guard) await lockTenant(tx, tenantId)
+      const [current] = await tx
+        .select({ status: requests.status })
+        .from(requests)
+        .where(and(eq(requests.tenantId, tenantId), eq(requests.id, id)))
+        .for('update')
+      if (!current) return { ok: false, reason: 'not_found' }
+      if (current.status !== change.from) return { ok: false, reason: 'wrong_status' }
+      if (!(await passes(tx, tenantId, change.guard, id))) return { ok: false, reason: 'conflict' }
+
+      const at = new Date(change.at)
+      const [row] = await tx
+        .update(requests)
+        .set({ status: change.to, updatedAt: at })
+        .where(and(eq(requests.tenantId, tenantId), eq(requests.id, id)))
+        .returning()
+      if (!row) throw new Error('Update returned no row')
+      await tx.insert(requestEvents).values({
+        tenantId,
+        requestId: id,
+        fromStatus: change.from,
+        toStatus: change.to,
+        note: change.note ?? null,
+        createdAt: at,
+      })
+      return { ok: true, request: toRecord(row) }
+    })
+  }
+
+  async expireOpenRequests(tenantId: string, now: EpochMs): Promise<RequestRecord[]> {
+    return this.db.transaction(async (tx) => {
+      const at = new Date(now)
+      const rows = await tx
+        .update(requests)
+        .set({ status: 'expired', updatedAt: at })
+        .where(
+          and(
+            eq(requests.tenantId, tenantId),
+            eq(requests.status, 'requested'),
+            isNotNull(requests.expiresAt),
+            lte(requests.expiresAt, at),
+          ),
+        )
+        .returning()
+      if (rows.length > 0) {
+        await tx.insert(requestEvents).values(
+          rows.map((row) => ({
+            tenantId,
+            requestId: row.id,
+            fromStatus: 'requested' as const,
+            toStatus: 'expired' as const,
+            createdAt: at,
+          })),
+        )
+      }
+      return rows.map(toRecord)
+    })
+  }
+}

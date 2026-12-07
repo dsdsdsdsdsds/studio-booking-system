@@ -1,7 +1,7 @@
 import { DAY, MINUTE, computeSlots, toZonedParts, zonedToUtc } from '@studio-booking/core'
-import type { EpochMs, FeedSnapshot, Interval, LocationInput } from '@studio-booking/core'
+import type { EpochMs, FeedSnapshot, Interval, LocationInput, Slot } from '@studio-booking/core'
 import type { CalendarProvider, CalendarSource } from '../calendar/provider'
-import type { LocationConfig, SlotsRepository, TenantConfig } from './repository'
+import type { LocationConfig, OfferConfig, SlotsRepository, TenantConfig } from './repository'
 
 export interface SlotsQuery {
   tenantSlug: string
@@ -88,7 +88,7 @@ function pad(n: number): string {
   return String(n).padStart(2, '0')
 }
 
-function formatLocal(instant: EpochMs, timezone: string): string {
+export function formatLocal(instant: EpochMs, timezone: string): string {
   const p = toZonedParts(instant, timezone)
   return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`
 }
@@ -104,7 +104,25 @@ function selectLocations(config: TenantConfig, slugs: string[] | undefined): Loc
   })
 }
 
-export async function getSlots(deps: SlotsServiceDeps, query: SlotsQuery): Promise<SlotsResult> {
+export interface SlotSearch {
+  now: EpochMs
+  config: TenantConfig
+  offer: OfferConfig
+  locations: LocationConfig[]
+  /** The searched range, already limited to now … booking horizon. */
+  range: Interval
+  slots: Slot[]
+}
+
+/**
+ * Loads configuration, calendars and commitments and computes the requestable slots.
+ * `requestedRange` receives the tenant's time zone and the end of the booking horizon.
+ */
+export async function searchSlots(
+  deps: SlotsServiceDeps,
+  query: Pick<SlotsQuery, 'tenantSlug' | 'locations' | 'offer'>,
+  requestedRange: (context: { now: EpochMs; timezone: string; horizonEnd: EpochMs }) => Interval,
+): Promise<SlotSearch> {
   const now = deps.now()
   const config = await deps.repository.loadTenantConfig(query.tenantSlug)
   if (!config) throw new SlotsQueryError('unknown_tenant', `Unknown tenant "${query.tenantSlug}"`)
@@ -116,11 +134,7 @@ export async function getSlots(deps: SlotsServiceDeps, query: SlotsQuery): Promi
   const { settings, timezone } = config
 
   const horizonEnd = now + settings.horizonDays * DAY
-  const requested: Interval = {
-    start: query.from === undefined ? now : parseBound(query.from, timezone, 'from'),
-    // +1 ms: the range end is exclusive, the horizon itself is still bookable.
-    end: query.to === undefined ? horizonEnd + 1 : parseBound(query.to, timezone, 'to'),
-  }
+  const requested = requestedRange({ now, timezone, horizonEnd })
   if (requested.end <= requested.start) {
     throw new SlotsQueryError('invalid_range', '"to" must be later than "from"')
   }
@@ -183,10 +197,37 @@ export async function getSlots(deps: SlotsServiceDeps, query: SlotsQuery): Promi
     blocked,
     commitments,
   })
+  return { now, config, offer, locations, range, slots }
+}
+
+/** Public representation of a slot; never contains the studio address (K8). */
+export function toSlotDto(slot: Slot, location: LocationConfig): SlotDto {
+  const studio = location.studios.find((s) => s.id === slot.studioId)
+  return {
+    start: new Date(slot.start).toISOString(),
+    end: new Date(slot.end).toISOString(),
+    localStart: formatLocal(slot.start, location.timezone),
+    location: location.slug,
+    area: studio?.areaDescription ?? null,
+    studioId: slot.studioId,
+    roomId: slot.roomId,
+  }
+}
+
+export async function getSlots(deps: SlotsServiceDeps, query: SlotsQuery): Promise<SlotsResult> {
+  const { config, offer, locations, range, slots } = await searchSlots(
+    deps,
+    query,
+    ({ now, timezone, horizonEnd }) => ({
+      start: query.from === undefined ? now : parseBound(query.from, timezone, 'from'),
+      // +1 ms: the range end is exclusive, the horizon itself is still bookable.
+      end: query.to === undefined ? horizonEnd + 1 : parseBound(query.to, timezone, 'to'),
+    }),
+  )
 
   const byId = new Map(locations.map((l) => [l.id, l]))
   return {
-    timezone,
+    timezone: config.timezone,
     offer: {
       slug: offer.slug,
       name: offer.name,
@@ -197,18 +238,6 @@ export async function getSlots(deps: SlotsServiceDeps, query: SlotsQuery): Promi
     locations: locations.map((l) => ({ slug: l.slug, name: l.name })),
     from: new Date(range.start).toISOString(),
     to: new Date(range.end).toISOString(),
-    slots: slots.map((slot) => {
-      const location = byId.get(slot.locationId)!
-      const studio = location.studios.find((s) => s.id === slot.studioId)
-      return {
-        start: new Date(slot.start).toISOString(),
-        end: new Date(slot.end).toISOString(),
-        localStart: formatLocal(slot.start, location.timezone),
-        location: location.slug,
-        area: studio?.areaDescription ?? null,
-        studioId: slot.studioId,
-        roomId: slot.roomId,
-      }
-    }),
+    slots: slots.map((slot) => toSlotDto(slot, byId.get(slot.locationId)!)),
   }
 }

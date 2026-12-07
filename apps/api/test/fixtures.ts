@@ -53,6 +53,7 @@ export function tenantConfig(): TenantConfig {
     tenantId: 'tenant-1',
     timezone: TZ,
     settings: DEFAULT_SETTINGS,
+    requestExpiryHours: 24,
     offers: [
       {
         id: 'o1',
@@ -96,6 +97,7 @@ export function tenantConfig(): TenantConfig {
             priority: 1,
             areaDescription: '5 Gehminuten vom Bahnhof Zug',
             openingHours,
+            paymentRoute: 'direct',
             rooms: [
               { id: 'mojo-1', priority: 1, calendarSource: source('feed-mojo-1', 'room') },
               { id: 'mojo-2', priority: 2, calendarSource: source('feed-mojo-2', 'room') },
@@ -116,6 +118,7 @@ export function tenantConfig(): TenantConfig {
             priority: 1,
             areaDescription: null,
             openingHours,
+            paymentRoute: 'direct',
             rooms: [{ id: 'xoxo-1', priority: 1, calendarSource: source('feed-xoxo-1', 'room') }],
           },
         ],
