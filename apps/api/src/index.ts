@@ -6,6 +6,7 @@ import { createApp } from './app'
 import { createCalendarProvider } from './calendar/factory'
 import { DrizzleCalendarSyncRepository } from './db/calendar-sync-repository'
 import { DrizzleAdminRepository } from './db/admin-repository'
+import { alertGivenUpMail, alertMissingBill, checkCalendarHealth } from './alerts/operator-alerts'
 import { createDb } from './db/client'
 import { DrizzleMailOutbox } from './db/mail-outbox'
 import { DrizzleRequestsRepository } from './db/requests-repository'
@@ -62,6 +63,9 @@ const mailer =
   env.MAIL_TRANSPORT === 'smtp' && env.SMTP_URL && env.MAIL_FROM
     ? new SmtpMailer({ url: env.SMTP_URL, from: env.MAIL_FROM })
     : new LogMailer((line) => console.log(line))
+const admin = new DrizzleAdminRepository(db)
+// Failures the operator would otherwise not notice are reported to her by e-mail.
+const alerts = { ...services, admin, mailer, mail, linkSecret }
 const mailPump = createMailPump(
   {
     ...services,
@@ -69,16 +73,19 @@ const mailPump = createMailPump(
     mailer,
     mail,
     linkSecret,
-    onBillFailure: (reference) =>
+    onBillFailure: (reference) => {
       console.warn(
         `QR-bill for request ${reference} could not be created (check the payee settings); the confirmation was sent without it.`,
-      ),
+      )
+      void alertMissingBill(alerts, env.TENANT_SLUG, reference)
+    },
   },
   env.TENANT_SLUG,
   (result) => {
     // Counts only: never addresses or texts.
     if (result === 'error') console.error('E-mail delivery run failed.')
     else if (result.retrying + result.dropped > 0) {
+      void alertGivenUpMail(alerts, env.TENANT_SLUG, result.givenUp)
       console.warn(
         `E-mail delivery: ${result.sent} sent, ${result.retrying} to retry, ${result.dropped} given up.`,
       )
@@ -94,7 +101,7 @@ const app = createApp({
   mail,
   linkSecret,
   onMailQueued: () => mailPump.kick(),
-  admin: { repository: new DrizzleAdminRepository(db), mailer },
+  admin: { repository: admin, mailer },
   tenantSlug: env.TENANT_SLUG,
   corsOrigins: env.CORS_ORIGINS,
   clientKey: (c) => {
@@ -116,6 +123,15 @@ setInterval(() => {
     },
     () => console.error('Could not expire unanswered requests.'),
   )
+  // Calendars that cannot be read are reported once; only meaningful with real calendars.
+  if (env.CALENDAR_PROVIDER === 'live') {
+    checkCalendarHealth(alerts, env.TENANT_SLUG).then(
+      ({ alerted }) => {
+        if (alerted > 0) console.warn(`Reported ${alerted} unreadable calendar(s) to the operator.`)
+      },
+      () => console.error('Could not check the calendars.'),
+    )
+  }
   // The operator is reminded of requests that expire soon (A6).
   remindOfExpiringRequests(services, env.TENANT_SLUG).then(
     (reminded) => {

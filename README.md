@@ -218,6 +218,9 @@ steht der Link in der Konsole der API. Wer dieses Postfach lesen kann, kann die 
 
 Standorte, Studios, Räume und Angebote sind dort noch nicht änderbar.
 
+Fällt etwas still aus, erhält die Betreiberin eine E-Mail: ein Kalender ist nicht mehr lesbar,
+eine E-Mail wurde nach allen Versuchen aufgegeben, oder eine Zusage ging ohne QR-Rechnung hinaus.
+
 ## Prüfen
 
 ```sh

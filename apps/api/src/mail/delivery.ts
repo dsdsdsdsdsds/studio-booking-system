@@ -1,7 +1,7 @@
 import { DAY, HOUR, MINUTE } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import { signCustomerToken, signManageToken } from '../links/tokens'
-import type { RequestRecord, RequestsRepository } from '../requests/repository'
+import type { MailKind, RequestRecord, RequestsRepository } from '../requests/repository'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import type { Mailer } from './mailer'
 import type { MailOutbox } from './outbox'
@@ -140,6 +140,8 @@ export interface DeliveryResult {
   retrying: number
   /** Given up, or no recipient (any more). */
   dropped: number
+  /** E-mails that could not be sent in any attempt and are not tried again. */
+  givenUp: { requestId: string; kind: MailKind }[]
 }
 
 /**
@@ -148,7 +150,7 @@ export interface DeliveryResult {
  * sending and recording can lead to a duplicate, never to a lost e-mail).
  */
 export async function deliverMail(deps: MailDeps, tenantSlug: string): Promise<DeliveryResult> {
-  const result: DeliveryResult = { sent: 0, retrying: 0, dropped: 0 }
+  const result: DeliveryResult = { sent: 0, retrying: 0, dropped: 0, givenUp: [] }
   const config = await deps.repository.loadTenantConfig(tenantSlug)
   if (!config) return result
 
@@ -172,8 +174,10 @@ export async function deliverMail(deps: MailDeps, tenantSlug: string): Promise<D
       const delay = RETRY_DELAYS[mail.attempts]
       const retryAt = delay === undefined ? null : deps.now() + delay
       await deps.outbox.markFailed(config.tenantId, mail.id, describeFailure(error), retryAt)
-      if (retryAt === null) result.dropped++
-      else result.retrying++
+      if (retryAt === null) {
+        result.dropped++
+        result.givenUp.push({ requestId: mail.requestId, kind: mail.kind })
+      } else result.retrying++
     }
   }
   return result

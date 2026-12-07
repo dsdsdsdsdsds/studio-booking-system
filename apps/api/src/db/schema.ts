@@ -245,6 +245,8 @@ export const calendarSources = pgTable(
     countDeclined: boolean('count_declined'),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
     lastSyncError: text('last_sync_error'),
+    /** Set while the operator has been told that this calendar cannot be read. */
+    failureNotifiedAt: timestamp('failure_notified_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [

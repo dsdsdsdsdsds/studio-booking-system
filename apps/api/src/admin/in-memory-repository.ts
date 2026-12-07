@@ -45,6 +45,7 @@ export class InMemoryAdminRepository implements AdminRepository {
         externalRef: input.externalRef ?? '',
         lastSyncedAt: null,
         lastSyncError: null,
+        failureNotifiedAt: null,
       }
       this.sources.push(created)
       return { ok: true, id: created.id }
@@ -54,7 +55,9 @@ export class InMemoryAdminRepository implements AdminRepository {
     const changed =
       input.type !== stored.type || (input.externalRef ?? stored.externalRef) !== stored.externalRef
     Object.assign(stored, { ...input, externalRef: input.externalRef ?? stored.externalRef })
-    if (changed) Object.assign(stored, { lastSyncedAt: null, lastSyncError: null })
+    if (changed) {
+      Object.assign(stored, { lastSyncedAt: null, lastSyncError: null, failureNotifiedAt: null })
+    }
     return { ok: true, id }
   }
 
@@ -63,5 +66,11 @@ export class InMemoryAdminRepository implements AdminRepository {
     if (index < 0) return false
     this.sources.splice(index, 1)
     return true
+  }
+
+  async setFailureNotified(tenantId: string, ids: string[], at: number | null): Promise<void> {
+    for (const source of this.sources) {
+      if (tenantId === this.tenantId && ids.includes(source.id)) source.failureNotifiedAt = at
+    }
   }
 }

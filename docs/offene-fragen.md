@@ -279,6 +279,18 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       der 15 Minuten wäre ein Link nochmals benutzbar).
     - Die Übersicht (A4) aller offenen und kommenden Anfragen fehlt weiterhin.
 
+34. **Meldungen bei Ausfällen (neu, 2026-12-07)** – die Betreiberin erhält eine E-Mail, wenn
+    - ein **Kalender nicht lesbar** ist (kein erfolgreicher Abruf in der letzten Stunde – genau
+      dann blendet auch die Verfügbarkeitsrechnung ihn aus). Geprüft wird alle 5 Minuten, nur
+      mit `CALENDAR_PROVIDER=live`; je Ausfall eine Meldung, nach einer Erholung wieder neu.
+      Ein neu erfasster Kalender, der noch nie gelesen werden konnte, wird sofort gemeldet.
+    - eine **E-Mail endgültig aufgegeben** wurde (nach allen Wiederholungen, gut 1 Tag);
+    - eine **Zusage ohne QR-Rechnung** hinausging.
+      Annahmen: Die Meldungen gehen direkt an den Mail-Server, ohne Wiederholung (Kalender-Meldung
+      ausgenommen: sie wird beim nächsten Lauf erneut versucht). Fällt der E-Mail-Versand ganz aus,
+      kommt also auch keine Meldung an – das steht dann nur im Server-Log. Keine «wieder in
+      Ordnung»-Meldung. Die Meldungen enthalten nie Kalender-Link/-ID und keine Kundendaten.
+
 ## Annahmen bei Alternativen und Storno
 
 - **Vorschlagen:** Die Betreiberin wählt auf ihrer Seite 1–3 Zeiten aus den jetzt anfragbaren

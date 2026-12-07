@@ -1,5 +1,5 @@
 import type { EpochMs } from '@studio-booking/core'
-import { and, asc, eq, ne } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 import type {
   AdminCalendarSource,
   AdminRepository,
@@ -29,6 +29,7 @@ function toSource(row: typeof calendarSources.$inferSelect): AdminCalendarSource
     },
     lastSyncedAt: row.lastSyncedAt?.getTime() ?? null,
     lastSyncError: row.lastSyncError,
+    failureNotifiedAt: row.failureNotifiedAt?.getTime() ?? null,
   }
 }
 
@@ -134,7 +135,7 @@ export class DrizzleAdminRepository implements AdminRepository {
         .set({
           ...values,
           externalRef,
-          ...(replaced ? { lastSyncedAt: null, lastSyncError: null } : {}),
+          ...(replaced ? { lastSyncedAt: null, lastSyncError: null, failureNotifiedAt: null } : {}),
         })
         .where(and(eq(calendarSources.tenantId, tenantId), eq(calendarSources.id, id)))
       return { ok: true, id }
@@ -148,5 +149,14 @@ export class DrizzleAdminRepository implements AdminRepository {
       .where(and(eq(calendarSources.tenantId, tenantId), eq(calendarSources.id, id)))
       .returning({ id: calendarSources.id })
     return deleted.length > 0
+  }
+
+  async setFailureNotified(tenantId: string, ids: string[], at: EpochMs | null): Promise<void> {
+    const valid = ids.filter((id) => UUID.test(id))
+    if (valid.length === 0) return
+    await this.db
+      .update(calendarSources)
+      .set({ failureNotifiedAt: at === null ? null : new Date(at) })
+      .where(and(eq(calendarSources.tenantId, tenantId), inArray(calendarSources.id, valid)))
   }
 }

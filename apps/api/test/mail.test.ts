@@ -103,10 +103,20 @@ describe('e-mails for a request', () => {
       ['request_received_customer', 'pending'],
       ['request_received_operator', 'pending'],
     ])
-    expect(await deliverMail(mailDeps, 'default')).toEqual({ sent: 2, retrying: 0, dropped: 0 })
+    expect(await deliverMail(mailDeps, 'default')).toEqual({
+      sent: 2,
+      retrying: 0,
+      dropped: 0,
+      givenUp: [],
+    })
     expect(requests.outbox.map((m) => m.status)).toEqual(['sent', 'sent'])
     // Nothing is sent twice.
-    expect(await deliverMail(mailDeps, 'default')).toEqual({ sent: 0, retrying: 0, dropped: 0 })
+    expect(await deliverMail(mailDeps, 'default')).toEqual({
+      sent: 0,
+      retrying: 0,
+      dropped: 0,
+      givenUp: [],
+    })
 
     const [customer, operator] = mailer.sent
     expect(customer).toMatchObject({
@@ -260,7 +270,12 @@ describe('deliverMail: failures', () => {
       code: 'ECONNECTION',
     })
 
-    expect(await deliverMail(mailDeps, 'default')).toEqual({ sent: 0, retrying: 2, dropped: 0 })
+    expect(await deliverMail(mailDeps, 'default')).toEqual({
+      sent: 0,
+      retrying: 2,
+      dropped: 0,
+      givenUp: [],
+    })
     expect(requests.outbox[0]).toMatchObject({
       status: 'pending',
       attempts: 1,
@@ -268,7 +283,12 @@ describe('deliverMail: failures', () => {
       lastError: 'ECONNECTION',
     })
     // Not due yet.
-    expect(await deliverMail(mailDeps, 'default')).toEqual({ sent: 0, retrying: 0, dropped: 0 })
+    expect(await deliverMail(mailDeps, 'default')).toEqual({
+      sent: 0,
+      retrying: 0,
+      dropped: 0,
+      givenUp: [],
+    })
 
     const pauses = [MINUTE, 5 * MINUTE, 15 * MINUTE, HOUR, 6 * HOUR, DAY]
     for (const [attempt, pause] of pauses.entries()) {
@@ -287,7 +307,12 @@ describe('deliverMail: failures', () => {
     await deliverMail(mailDeps, 'default')
     mailer.failure = null
     clock.now += MINUTE
-    expect(await deliverMail(mailDeps, 'default')).toEqual({ sent: 2, retrying: 0, dropped: 0 })
+    expect(await deliverMail(mailDeps, 'default')).toEqual({
+      sent: 2,
+      retrying: 0,
+      dropped: 0,
+      givenUp: [],
+    })
     expect(mailer.sent).toHaveLength(2)
   })
 
@@ -298,7 +323,12 @@ describe('deliverMail: failures', () => {
     await declineRequest(deps, input)
     clock.now = NOW + 61 * DAY
     await applyRetention(deps, 'default')
-    expect(await deliverMail(mailDeps, 'default')).toEqual({ sent: 0, retrying: 0, dropped: 1 })
+    expect(await deliverMail(mailDeps, 'default')).toEqual({
+      sent: 0,
+      retrying: 0,
+      dropped: 1,
+      givenUp: [],
+    })
     expect(requests.outbox.at(-1)).toMatchObject({ status: 'failed', lastError: 'NO_RECIPIENT' })
     expect(mailer.sent).toHaveLength(2)
   })

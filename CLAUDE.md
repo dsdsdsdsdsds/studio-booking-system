@@ -82,6 +82,10 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     Wiederholung mit wachsenden Pausen, Zustellung «mindestens einmal». `createMailPump` verhindert
     parallele Läufe. `mailer.ts`: `Mailer`-Interface, In-Memory (Tests), `LogMailer` (Entwicklung);
     `smtp.ts`: nodemailer. `ics.ts`: Kalendereintrag der Zusage (über ical.js).
+  - `src/alerts/operator-alerts.ts` – Meldungen an die Betreiberin bei Ausfällen, direkt über den
+    `Mailer` (nicht über die Outbox): `checkCalendarHealth` (liest alle Kalender, meldet nicht
+    lesbare einmal je Ausfall; Merker `calendar_sources.failure_notified_at`), `alertGivenUpMail`
+    (aus `DeliveryResult.givenUp`), `alertMissingBill`. Texte in `templates.ts` (`alerts`).
   - `src/payment/qr-bill.ts` – QR-Rechnung der Zusage (Pflichtenheft 11.2) mit **swissqrbill** und
     pdfkit: `paymentReference` (aus der Anfragenummer: `RF…` bei normaler IBAN, 27 Ziffern bei
     QR-IBAN), `qrBillData` (`null`, wenn keine gültige Rechnung möglich ist), `renderQrBill` (PDF).
@@ -283,10 +287,13 @@ Kalender.
   Log, Speichern mit Fehlermeldung und Korrektur, Kalender ändern, «Jetzt lesen» gegen einen
   lokalen Feed (erfolgreich und gescheitert), Abmelden. Das Postgres-`AdminRepository` hat keine
   automatischen Tests. Nicht einstellbar: Standorte, Studios, Räume, Angebote, Übersetzungen.
-- Noch nicht gebaut: TWINT-/Payrexx-Link, Meldung bei Sync- oder Versandfehlern, Einbau in die
+- Meldungen bei Ausfällen (Details oben, Migration `0013_bitter_reptil.sql`); Kalender-Prüfung
+  alle 5 min, nur mit `CALENDAR_PROVIDER=live`. Gegen lokales Postgres geprüft (melden, nicht
+  doppelt melden, Erholung). Fällt der Versand ganz aus, kommt auch keine Meldung an.
+- Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Übersicht der Anfragen (A4), Pflege von Studios und
   Angeboten.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 346, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 357, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -302,4 +309,4 @@ Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs,
 README «Kalender anbinden»), Kalenderquellen in `/admin` erfassen, Test mit echtem
 Mail-Anbieter, Zahlungsempfänger erfassen und QR-Rechnung mit einer Banking-App scannen, Widget
 in die Nuxt-Webseite einbauen, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu:
-13–33).
+13–34).

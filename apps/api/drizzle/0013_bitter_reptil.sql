@@ -1,0 +1,1 @@
+ALTER TABLE "calendar_sources" ADD COLUMN "failure_notified_at" timestamp with time zone;

@@ -41,6 +41,8 @@ export interface AdminCalendarSource {
   options: CalendarEventOptions
   lastSyncedAt: EpochMs | null
   lastSyncError: string | null
+  /** Set while the operator has been told that this calendar cannot be read. */
+  failureNotifiedAt: EpochMs | null
 }
 
 export type CalendarSourceInput = Pick<
@@ -66,4 +68,6 @@ export interface AdminRepository {
     input: CalendarSourceInput,
   ): Promise<SaveCalendarResult>
   deleteCalendarSource(tenantId: string, id: string): Promise<boolean>
+  /** Remembers (`at`) or forgets (`null`) that the operator was told about unreadable calendars. */
+  setFailureNotified(tenantId: string, ids: string[], at: EpochMs | null): Promise<void>
 }

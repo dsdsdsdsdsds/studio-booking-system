@@ -46,6 +46,20 @@ export interface MailContext {
  * here and to `LOCALES`.
  */
 interface Texts {
+  alerts: {
+    calendarSubject: (count: number) => string
+    calendarIntro: string
+    calendarNoDetail: string
+    availableCalendar: (locations: string | null) => string
+    blockedCalendar: string
+    calendarOutro: (url: string) => string
+    mailSubject: (reference: string) => string
+    mailIntro: (kind: string) => string
+    mailOutro: (url: string) => string
+    billSubject: (reference: string) => string
+    billText: (reference: string, url: string) => string
+    kinds: Record<MailKind, string>
+  }
   languageName: string
   labels: {
     offer: string
@@ -144,6 +158,36 @@ interface Texts {
 
 const TEXTS: Record<Locale, Texts> = {
   en: {
+    alerts: {
+      calendarSubject: (count) =>
+        count === 1 ? 'A calendar cannot be read' : `${count} calendars cannot be read`,
+      calendarIntro:
+        'These calendars cannot be read at the moment (no successful read within the last hour). Until they can, the room counts as occupied (or your availability as unknown), so customers see fewer or no free times:',
+      calendarNoDetail: 'no details',
+      availableCalendar: (locations) => `«Available» calendar (${locations ?? 'all locations'})`,
+      blockedCalendar: '«Blocked» calendar',
+      calendarOutro: (url) => `Check them and use «Read now» here: ${url}`,
+      mailSubject: (reference) => `E-mail could not be delivered: request ${reference}`,
+      mailIntro: (kind) =>
+        `An e-mail could not be sent despite several attempts and is not tried again: ${kind}.`,
+      mailOutro: (url) => `The request: ${url}`,
+      billSubject: (reference) => `QR-bill missing: request ${reference}`,
+      billText: (reference, url) =>
+        `The confirmation for request ${reference} went out without the QR-bill, because the bill could not be created. The customer was told that the payment details follow separately. Please check the account details: ${url}`,
+      kinds: {
+        request_received_customer: 'acknowledgement to the customer',
+        request_received_operator: 'notification of a new request to you',
+        request_confirmed_customer: 'confirmation to the customer',
+        request_declined_customer: 'refusal to the customer',
+        request_expired_customer: 'notice «expired» to the customer',
+        alternative_proposed_customer: 'proposal of other times to the customer',
+        alternative_accepted_operator: 'notification «proposal accepted» to you',
+        request_cancelled_customer: 'cancellation notice to the customer',
+        request_cancelled_operator: 'cancellation notice to you',
+        invoice_customer: 'invoice with address to the customer',
+        request_expiring_operator: 'reminder before expiry to you',
+      },
+    },
     languageName: 'English',
     labels: {
       offer: 'Offer',
@@ -262,6 +306,36 @@ const TEXTS: Record<Locale, Texts> = {
     },
   },
   de: {
+    alerts: {
+      calendarSubject: (count) =>
+        count === 1 ? 'Ein Kalender ist nicht lesbar' : `${count} Kalender sind nicht lesbar`,
+      calendarIntro:
+        'Diese Kalender können zurzeit nicht gelesen werden (kein erfolgreicher Abruf in der letzten Stunde). Solange gilt der Raum als belegt (bzw. deine Verfügbarkeit als unbekannt), Kunden sehen also weniger oder keine freien Zeiten:',
+      calendarNoDetail: 'keine Angabe',
+      availableCalendar: (locations) => `«Verfügbar»-Kalender (${locations ?? 'alle Standorte'})`,
+      blockedCalendar: '«Blockiert»-Kalender',
+      calendarOutro: (url) => `Prüfen und «Jetzt lesen» kannst du hier: ${url}`,
+      mailSubject: (reference) => `E-Mail nicht zustellbar: Anfrage ${reference}`,
+      mailIntro: (kind) =>
+        `Eine E-Mail konnte trotz mehrerer Versuche nicht verschickt werden und wird nicht mehr versucht: ${kind}.`,
+      mailOutro: (url) => `Die Anfrage: ${url}`,
+      billSubject: (reference) => `QR-Rechnung fehlt: Anfrage ${reference}`,
+      billText: (reference, url) =>
+        `Die Zusage zur Anfrage ${reference} ging ohne QR-Rechnung hinaus, weil die Rechnung nicht erzeugt werden konnte. Dem Kunden steht, dass die Zahlungsinformationen separat folgen. Bitte prüfe die Kontoangaben: ${url}`,
+      kinds: {
+        request_received_customer: 'Eingangsbestätigung an den Kunden',
+        request_received_operator: 'Benachrichtigung über eine neue Anfrage an dich',
+        request_confirmed_customer: 'Zusage an den Kunden',
+        request_declined_customer: 'Absage an den Kunden',
+        request_expired_customer: 'Mitteilung «verfallen» an den Kunden',
+        alternative_proposed_customer: 'Terminvorschläge an den Kunden',
+        alternative_accepted_operator: 'Benachrichtigung «Vorschlag angenommen» an dich',
+        request_cancelled_customer: 'Stornobestätigung an den Kunden',
+        request_cancelled_operator: 'Stornomeldung an dich',
+        invoice_customer: 'Rechnung mit Adresse an den Kunden',
+        request_expiring_operator: 'Erinnerung vor Ablauf an dich',
+      },
+    },
     languageName: 'Deutsch',
     labels: {
       offer: 'Angebot',
@@ -882,5 +956,64 @@ export function renderMail(kind: MailKind, context: MailContext): MailMessage | 
       return invoice(context)
     case 'request_expiring_operator':
       return operatorNotice(context, 'expiring')
+  }
+}
+
+const adminUrl = (settings: MailSettings, page: string) =>
+  `${settings.publicApiUrl.replace(/\/+$/, '')}/admin/${page}`
+
+/** A calendar as named in an alert: a room, or one of the trainer's own calendars. */
+export type AlertCalendar =
+  | { kind: 'room'; name: string }
+  | { kind: 'available'; locations: string | null }
+  | { kind: 'blocked' }
+
+/** Tells the operator which calendars cannot be read. Never contains a link or ID of a calendar. */
+export function calendarAlert(
+  locale: Locale,
+  settings: MailSettings,
+  calendars: { calendar: AlertCalendar; error: string | null }[],
+): MailMessage {
+  const t = TEXTS[locale].alerts
+  const name = (calendar: AlertCalendar) =>
+    calendar.kind === 'room'
+      ? calendar.name
+      : calendar.kind === 'available'
+        ? t.availableCalendar(calendar.locations)
+        : t.blockedCalendar
+  return {
+    to: settings.operatorEmail,
+    subject: t.calendarSubject(calendars.length),
+    text: lines(
+      t.calendarIntro,
+      '',
+      ...calendars.map((c) => `- ${name(c.calendar)} (${c.error ?? t.calendarNoDetail})`),
+      '',
+      t.calendarOutro(adminUrl(settings, 'calendars')),
+    ),
+  }
+}
+
+/** Tells the operator that an e-mail was given up; no personal data, only the request number. */
+export function deliveryAlert(
+  locale: Locale,
+  settings: MailSettings,
+  failed: { reference: string; kind: MailKind; manageUrl: string },
+): MailMessage {
+  const t = TEXTS[locale].alerts
+  return {
+    to: settings.operatorEmail,
+    subject: t.mailSubject(failed.reference),
+    text: lines(t.mailIntro(t.kinds[failed.kind]), '', t.mailOutro(failed.manageUrl)),
+  }
+}
+
+/** Tells the operator that a confirmation went out without its QR-bill. */
+export function billAlert(locale: Locale, settings: MailSettings, reference: string): MailMessage {
+  const t = TEXTS[locale].alerts
+  return {
+    to: settings.operatorEmail,
+    subject: t.billSubject(reference),
+    text: t.billText(reference, adminUrl(settings, 'settings')),
   }
 }
