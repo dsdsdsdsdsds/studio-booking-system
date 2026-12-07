@@ -28,7 +28,7 @@ export interface MailContext {
   manageUrl: string
 }
 
-/** Texts in Swiss German spelling, formal address. One place to adjust the wording. */
+/** Texts in Swiss German spelling, informal address («du», decision of 2026-12-07). One place to adjust the wording. */
 function lines(...parts: (string | null | false | undefined)[]): string {
   return parts.filter((part): part is string => typeof part === 'string').join('\n')
 }
@@ -56,7 +56,7 @@ function signOff(context: MailContext): string {
 
 function newRequestHint(context: MailContext): string | null {
   const url = context.settings.bookingPageUrl
-  return url ? lines('', `Eine neue Anfrage können Sie jederzeit hier stellen: ${url}`) : null
+  return url ? lines('', `Eine neue Anfrage kannst du jederzeit hier stellen: ${url}`) : null
 }
 
 function toCustomer(
@@ -79,23 +79,23 @@ function toCustomer(
 function received(context: MailContext): MailMessage | null {
   const { request, location, config } = context
   const deadline = request.expiresAt
-    ? `Ich melde mich bis ${formatDeadline(request.expiresAt, location.timezone)} bei Ihnen.`
-    : 'Ich melde mich so rasch wie möglich bei Ihnen.'
+    ? `Ich melde mich bis ${formatDeadline(request.expiresAt, location.timezone)} bei dir.`
+    : 'Ich melde mich so rasch wie möglich bei dir.'
   return toCustomer(
     context,
-    `Ihre Anfrage ${request.reference} ist eingegangen`,
+    `Deine Anfrage ${request.reference} ist eingegangen`,
     lines(
-      `Guten Tag ${request.customerName ?? ''}`.trimEnd(),
+      `Hallo ${request.customerName ?? ''}`.trimEnd(),
       '',
-      'Vielen Dank für Ihre Anfrage. Sie ist eingegangen, aber noch nicht bestätigt.',
+      'Vielen Dank für deine Anfrage. Sie ist eingegangen, aber noch nicht bestätigt.',
       '',
       summary(context, approximatePlace(context)),
       '',
       deadline,
       config.settings.pendingRequestsBlock
-        ? 'Die Zeit ist bis dahin für Sie vorgemerkt.'
+        ? 'Die Zeit ist bis dahin für dich vorgemerkt.'
         : 'Der Termin ist erst mit meiner Bestätigung fest; bis dahin kann die Zeit noch anderweitig vergeben werden.',
-      'Die genaue Adresse erhalten Sie mit der Bestätigung.',
+      'Die genaue Adresse erhältst du mit der Bestätigung.',
       signOff(context),
     ),
   )
@@ -154,20 +154,20 @@ function confirmed(context: MailContext): MailMessage | null {
     context,
     `Bestätigt: ${offer.name} am ${formatAppointment(request.startsAt, request.endsAt, location.timezone)}`,
     lines(
-      `Guten Tag ${request.customerName ?? ''}`.trimEnd(),
+      `Hallo ${request.customerName ?? ''}`.trimEnd(),
       '',
-      'Ihr Termin ist bestätigt. Ich freue mich auf Sie.',
+      'Dein Termin ist bestätigt. Ich freue mich auf dich.',
       '',
       summary(context, place),
-      address ? null : lines('', 'Die genaue Adresse teile ich Ihnen separat mit.'),
+      address ? null : lines('', 'Die genaue Adresse teile ich dir separat mit.'),
       '',
-      'Den Termin finden Sie im Anhang als Kalendereintrag (.ics).',
+      'Den Termin findest du im Anhang als Kalendereintrag (.ics).',
       request.paymentStatus === 'not_applicable'
         ? 'Die Bezahlung erfolgt direkt über das Studio.'
-        : 'Die Zahlungsinformationen erhalten Sie separat.',
+        : 'Die Zahlungsinformationen erhältst du separat.',
       '',
       'Absage: kostenlos bis 24 Stunden vor dem Termin, danach wird der volle Betrag fällig.',
-      'Für eine Absage antworten Sie bitte auf diese E-Mail.',
+      'Für eine Absage antworte bitte auf diese E-Mail.',
       signOff(context),
     ),
     [{ filename: 'termin.ics', content: entry, contentType: 'text/calendar; charset=utf-8' }],
@@ -178,11 +178,11 @@ function declined(context: MailContext): MailMessage | null {
   const { request } = context
   return toCustomer(
     context,
-    `Ihre Anfrage ${request.reference}`,
+    `Deine Anfrage ${request.reference}`,
     lines(
-      `Guten Tag ${request.customerName ?? ''}`.trimEnd(),
+      `Hallo ${request.customerName ?? ''}`.trimEnd(),
       '',
-      'Vielen Dank für Ihre Anfrage. Leider kann ich den gewünschten Termin nicht bestätigen:',
+      'Vielen Dank für deine Anfrage. Leider kann ich den gewünschten Termin nicht bestätigen:',
       '',
       summary(context, approximatePlace(context)),
       context.note ? lines('', context.note) : null,
@@ -196,15 +196,15 @@ function expired(context: MailContext): MailMessage | null {
   const { request } = context
   return toCustomer(
     context,
-    `Ihre Anfrage ${request.reference} ist verfallen`,
+    `Deine Anfrage ${request.reference} ist verfallen`,
     lines(
-      `Guten Tag ${request.customerName ?? ''}`.trimEnd(),
+      `Hallo ${request.customerName ?? ''}`.trimEnd(),
       '',
-      'Ihre Anfrage konnte leider nicht innert der Frist bestätigt werden und ist verfallen:',
+      'Deine Anfrage konnte leider nicht innert der Frist bestätigt werden und ist verfallen:',
       '',
       summary(context, approximatePlace(context)),
       '',
-      'Bitte entschuldigen Sie die Umstände.',
+      'Bitte entschuldige die Umstände.',
       newRequestHint(context),
       signOff(context),
     ),

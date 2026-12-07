@@ -1,4 +1,4 @@
-# Local development database only.
+# Local development only: database and test inbox.
 services:
   db:
     image: postgres:16
@@ -10,6 +10,14 @@ services:
       - '5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
+
+  # Local test inbox: catches every e-mail the API sends and shows it at http://localhost:8025.
+  # Nothing ever leaves the machine.
+  mail:
+    image: axllent/mailpit:latest
+    ports:
+      - '1025:1025' # SMTP
+      - '8025:8025' # web inbox
 
 volumes:
   pgdata:

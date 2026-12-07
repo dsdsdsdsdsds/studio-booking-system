@@ -97,9 +97,9 @@ describe('e-mails for a request', () => {
     expect(customer).toMatchObject({
       to: 'anna@example.test',
       replyTo: 'trainerin@example.test',
-      subject: 'Ihre Anfrage A-TEST1 ist eingegangen',
+      subject: 'Deine Anfrage A-TEST1 ist eingegangen',
     })
-    expect(customer!.text).toContain('Guten Tag Anna Muster')
+    expect(customer!.text).toContain('Hallo Anna Muster')
     expect(customer!.text).toContain('noch nicht bestätigt')
     expect(customer!.text).toContain('Mittwoch, 9. Dezember 2026, 10:00–11:00 Uhr')
     expect(customer!.text).toContain('Zug (5 Gehminuten vom Bahnhof Zug)')
@@ -107,6 +107,10 @@ describe('e-mails for a request', () => {
     expect(customer!.text).toContain('bis Dienstag, 8. Dezember 2026, 08:00 Uhr')
     expect(customer!.text).toContain('kann die Zeit noch anderweitig vergeben werden')
     expect(customer!.text).toContain('Pilates Beispiel')
+    // Informal address throughout.
+    for (const mail of mailer.sent.filter((m) => m.to === 'anna@example.test')) {
+      expect(mail.text.replace('Sie ist eingegangen', '')).not.toMatch(/\b(Sie|Ihnen|Ihre?)\b/)
+    }
 
     expect(operator).toMatchObject({ to: 'trainerin@example.test', replyTo: 'anna@example.test' })
     expect(operator!.subject).toContain('Neue Anfrage A-TEST1: Einzelstunde, Zug')
@@ -143,7 +147,7 @@ describe('e-mails for a request', () => {
     const { deps, mailDeps, mailer } = requestDeps({ config: holdingConfig() })
     await submitRequest(deps, anna())
     await deliverMail(mailDeps, 'default')
-    expect(mailer.sent[0]!.text).toContain('Die Zeit ist bis dahin für Sie vorgemerkt.')
+    expect(mailer.sent[0]!.text).toContain('Die Zeit ist bis dahin für dich vorgemerkt.')
     expect(mailer.sent[1]!.text).not.toContain('nicht reserviert')
   })
 
@@ -198,7 +202,7 @@ describe('e-mails for a request', () => {
     await deliverMail(mailDeps, 'default')
     const text = mailer.sent.at(-1)!.text
     expect(text).toContain('Ort:            Studio xoxo')
-    expect(text).toContain('Die genaue Adresse teile ich Ihnen separat mit.')
+    expect(text).toContain('Die genaue Adresse teile ich dir separat mit.')
     expect(text).toContain('Die Bezahlung erfolgt direkt über das Studio.')
   })
 
@@ -208,7 +212,7 @@ describe('e-mails for a request', () => {
     await declineRequest(deps, { ...input, reason: 'Das Studio ist leider ausgebucht.' })
     await deliverMail(mailDeps, 'default')
     const mail = mailer.sent.at(-1)!
-    expect(mail.subject).toBe('Ihre Anfrage A-TEST1')
+    expect(mail.subject).toBe('Deine Anfrage A-TEST1')
     expect(mail.text).toContain('Leider kann ich den gewünschten Termin nicht bestätigen')
     expect(mail.text).toContain('Das Studio ist leider ausgebucht.')
     expect(mail.text).toContain('https://www.example.test/termin')
@@ -221,7 +225,7 @@ describe('e-mails for a request', () => {
     await expireRequests(deps, 'default')
     await deliverMail(mailDeps, 'default')
     const mail = mailer.sent.at(-1)!
-    expect(mail.subject).toBe('Ihre Anfrage A-TEST1 ist verfallen')
+    expect(mail.subject).toBe('Deine Anfrage A-TEST1 ist verfallen')
     expect(mail.to).toBe('anna@example.test')
   })
 

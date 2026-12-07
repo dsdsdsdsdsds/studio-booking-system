@@ -50,3 +50,45 @@ describe('GET /v1/slots', () => {
     expect(other.headers.get('access-control-allow-origin')).toBeNull()
   })
 })
+
+describe('GET /v1/config', () => {
+  it('lists active locations and bookable offers for the form', async () => {
+    const response = await app().request('/v1/config', {
+      headers: { Origin: 'https://example.test' },
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://example.test')
+    expect(await response.json()).toEqual({
+      timezone: 'Europe/Zurich',
+      locations: [
+        { slug: 'zug', name: 'Zug' },
+        { slug: 'zuerich', name: 'Zürich' },
+      ],
+      offers: [
+        {
+          slug: 'assessment',
+          name: 'Assessment',
+          durationMinutes: 90,
+          priceRappen: 18_000,
+          currency: 'CHF',
+        },
+        {
+          slug: 'einzelstunde',
+          name: 'Einzelstunde',
+          durationMinutes: 60,
+          priceRappen: 14_000,
+          currency: 'CHF',
+        },
+      ],
+      answerWithinHours: 24,
+      requestsHoldSlot: false,
+    })
+  })
+
+  it('never contains studios, rooms or addresses', async () => {
+    const text = await (await app().request('/v1/config')).text()
+    for (const secret of ['mojo', 'Mojo', 'Musterstrasse', 'tenant-1', 'portal']) {
+      expect(text).not.toContain(secret)
+    }
+  })
+})
