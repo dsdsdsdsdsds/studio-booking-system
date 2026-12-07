@@ -17,11 +17,20 @@ web_extra_daemons:
   - name: api
     command: 'pnpm install --frozen-lockfile && pnpm db:migrate && pnpm db:seed && pnpm dev'
     directory: /var/www/html
+  # Preview page of the request form (what a customer sees), at
+  # https://studio-booking.ddev.site:5173 – waits until the packages are installed.
+  - name: widget
+    command: "bash -c 'while [ ! -x packages/widget/node_modules/.bin/vite ]; do sleep 2; done; pnpm --filter @studio-booking/widget exec vite --host 0.0.0.0 --port 5173 --strictPort'"
+    directory: /var/www/html
 web_extra_exposed_ports:
   - name: api
     container_port: 3000
     http_port: 80
     https_port: 443
+  - name: widget
+    container_port: 5173
+    http_port: 5172
+    https_port: 5173
 # ddev's database is reachable as host `db` (user, password and database: `db`); its built-in
 # Mailpit takes mail on localhost:1025 and shows it at https://studio-booking.ddev.site:8026
 web_environment:
@@ -36,3 +45,8 @@ web_environment:
   - LINK_SIGNING_SECRET=local-development-only-not-a-secret-0000
   - CALENDAR_PROVIDER=fixture
   - SEED_DEV_CALENDARS=true
+  # The form preview calls the API from another origin and is linked in e-mails.
+  - CORS_ORIGINS=https://studio-booking.ddev.site:5173
+  - BOOKING_PAGE_URL=https://studio-booking.ddev.site:5173
+  - VITE_API_URL=https://studio-booking.ddev.site
+  - __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.ddev.site

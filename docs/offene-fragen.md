@@ -393,11 +393,13 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       - Absage durch den Kunden mindestens 7 Tage vorher (einstellbar): Termin ist nachzuholen.
         Später: Termin **verfällt** (so im Pflichtenheft: «werden verrechnet, ausser …
         mindestens 7 Tage vorher abgesagt»). Absage durch die Betreiberin: immer nachzuholen.
-        **Zu bestätigen:** Verfall bei später Absage – oder soll auch dann verschoben werden?
+        **Bestätigt von der Betreiberin (2026-12-07):** Bei Absage weniger als 7 Tage vorher
+        verfällt der Termin ersatzlos – das ist der Nachteil, den man mit dem günstigeren
+        Serienpreis in Kauf nimmt.
       - Ab zwei Terminen ist es eine Serie; die Untergrenze «ab 6» aus dem Pflichtenheft wird
         nicht erzwungen. Höchstens 30 Termine auf einmal. Alle Termine haben dasselbe Angebot;
         Preis = Anzahl × Preis des Angebots (kein Serienrabatt – dafür ein eigenes Angebot
-        anlegen).
+        anlegen). **Bestätigt (2026-12-07).**
       - Alles oder nichts: Kann ein Termin nicht gebucht werden, wird keiner gebucht.
       - Den Ersatztermin bucht die Betreiberin (nach Absprache), der Kunde kann ihn nicht
         selbst wählen. Er wird nicht nochmals verrechnet und kann seinerseits abgesagt werden

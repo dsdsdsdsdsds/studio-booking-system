@@ -31,6 +31,7 @@ als zweiter Weg im Repo.
 ddev start                           # Postgres 16, Mailpit, Migrationen, Seed, API
 ddev launch                          # https://studio-booking.ddev.site
 ddev launch -m                       # Test-Posteingang (Mailpit): alle E-Mails landen dort
+# Formular, wie es ein Kunde sieht:    https://studio-booking.ddev.site:5173
 ddev logs -f                         # Ausgabe der API
 ```
 
