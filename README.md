@@ -170,6 +170,10 @@ Einrichten in `apps/api/.env`: `MAIL_TRANSPORT=smtp`, `SMTP_URL`, `MAIL_FROM`, `
 (`openssl rand -hex 32`). Fehlt einer dieser Werte, startet die API nicht. Ohne
 `MAIL_TRANSPORT=smtp` werden E-Mails nur in die Konsole geschrieben – nur für die Entwicklung.
 
+Auch der Kunde erhält einen Link (in Eingangsbestätigung, Vorschlag und Zusage): Darüber nimmt er
+einen Vorschlag an, zieht die Anfrage zurück oder sagt den Termin ab – kostenlos bis 24 Stunden
+vorher (`settings.free_cancellation_hours`), danach bleibt der Betrag geschuldet.
+
 Die Texte stehen in `apps/api/src/mail/templates.ts`. Wer den Link aus der Benachrichtigung hat,
 kann die Anfrage bearbeiten: diese E-Mail also nicht weiterleiten.
 
@@ -193,6 +197,8 @@ E-Mails dazu sind gebaut, aber **noch nie über einen echten Mail-Anbieter versc
 Personendaten werden nach 60 Tagen reduziert bzw. anonymisiert.
 Das Formular ist gebaut und lokal im Browser durchgespielt, aber noch nicht in die Webseite
 eingebaut.
-Noch nicht umgesetzt: Einbau in die Webseite, Alternative vorschlagen, Storno, QR-Rechnung,
+Die Betreiberin kann andere Zeiten vorschlagen und Termine stornieren; der Kunde nimmt per Link
+an, zieht zurück oder sagt ab.
+Noch nicht umgesetzt: Einbau in die Webseite, QR-Rechnung,
 Kalenderquellen erfassen, Deployment.
 Details im Abschnitt «Stand» in [CLAUDE.md](CLAUDE.md).

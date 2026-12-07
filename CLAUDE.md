@@ -63,7 +63,10 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
       gefälschten HTTP-Client, nie gegen das Netz.
   - `src/requests/` – Anfragen. `service.ts`: `submitRequest` (Slot wird aus aktuellen Daten neu
     berechnet; nur ein jetzt angebotener Slot ist anfragbar), `confirmRequest`, `declineRequest`,
-    `expireRequests`. `repository.ts`: `RequestsRepository` mit `ConflictGuard` – die
+    `expireRequests`, `proposeAlternatives` / `acceptAlternative` (1–3 jetzt anfragbare Zeiten;
+    Annahme macht die Anfrage für die neue Zeit wieder `requested`, bestätigt also nicht),
+    `cancelRequest` (Kunde: kostenlos bis `free_cancellation_hours` vorher, danach bleibt der
+    Betrag geschuldet; Betreiberin: immer kostenlos). `repository.ts`: `RequestsRepository` mit `ConflictGuard` – die
     Konfliktprüfung (`isFreeOfCommitments` aus dem Core) läuft in derselben Transaktion wie der
     Schreibzugriff, je Mandant serialisiert (Postgres: `pg_advisory_xact_lock`).
     Bestätigen prüft nur eigene bestätigte Termine inkl. Reisezeit, **nicht** erneut die Kalender
@@ -80,8 +83,9 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     `studios.area_description_i18n`; Basistext ist Rückfall). Die Anfrage speichert die Sprache
     des Kunden (`requests.locale`): seine E-Mails kommen in dieser Sprache; Benachrichtigung und
     Seiten der Betreiberin in `settings.operator_locale`.
-  - `src/links/tokens.ts` – HMAC-signierter Link je Anfrage für die Betreiberin
-    (`v1.<Anfrage>.<Ablauf>.<Signatur>`, gültig bis 90 Tage nach dem Termin).
+  - `src/links/tokens.ts` – HMAC-signierte Links je Anfrage: `v1.…` für die Betreiberin (bis 90
+    Tage nach dem Termin), `c1.…` für den Kunden (bis 60 Tage danach). Die Art ist mitsigniert;
+    ein Kundenlink öffnet nie die Seite der Betreiberin und umgekehrt.
   - `src/routes/` – dünne HTTP-Schicht. `GET /v1/config` (Standorte, Angebote, Antwortfrist,
     Links zu Datenschutz/AGB aus `settings`; `?locale=`), `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`,
     `POST /v1/requests` (Zod, Honeypot-Feld `website`, Rate-Limit je Client, Body max. 16 KB),
@@ -91,8 +95,11 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     **neues Feld in einer öffentlichen Antwort ⇒ in `openapi.ts` nachtragen**, sonst rot.
     Der Spamschutz (Feld `website`) wird dort **nie** beschrieben; ein Test stellt das sicher.
     Assistenten melden sich mit `submittedBy: "assistant"` (`requests.submitted_by`, eigene Angabe).
-    `GET|POST /a/:token` (`actions.ts`): Seite der Betreiberin zum Bestätigen, Ablehnen und
-    «bezahlt» Markieren. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
+    `GET|POST /a/:token` (`actions.ts`): Seite der Betreiberin zum Bestätigen, Ablehnen,
+    Stornieren und «bezahlt» Markieren, `/a/:token/alternatives` zum Vorschlagen anderer Zeiten.
+    `GET|POST /r/:token` (`customer.ts`): Seite des Kunden – Vorschlag annehmen, Anfrage
+    zurückziehen, Termin absagen; Studio und Adresse erst bei bestätigtem Termin.
+    Gemeinsames Layout in `pages.ts`. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
     (POST, danach Redirect). Seite mit `no-store`, `no-referrer`, strikter CSP, ohne CORS.
   - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`,
     `DrizzleRequestsRepository`, `commitments.ts` (gemeinsame Abfrage der Termine),
@@ -136,8 +143,8 @@ Postgres mit Drizzle. **Jede Tabelle hat `tenant_id`**, jede Abfrage filtert dan
 Mandant, `TENANT_SLUG`). Tabellen: `tenants`, `settings` (Verfügbarkeitsregeln, eine Zeile je
 Mandant), `locations`, `studios` (Öffnungszeiten als JSON), `rooms`, `offers`,
 `calendar_sources` (Rolle `room` / `own_availability` / `own_blocked`, Typ `google` / `ical`,
-Semantik `busy` / `free`), `requests` (inkl. Zahlungsfelder), `request_events`
-(Statusprotokoll), `mail_outbox` (zu versendende E-Mails, ohne Personendaten).
+Semantik `busy` / `free`), `requests` (inkl. Zahlungsfelder), `request_proposals`
+(vorgeschlagene Alternativen), `request_events` (Statusprotokoll), `mail_outbox` (zu versendende E-Mails, ohne Personendaten).
 
 Statusmodell der Anfrage (Code ↔ Pflichtenheft): `requested` angefragt, `confirmed` bestätigt,
 `declined` abgelehnt, `alternative_proposed` Alternative vorgeschlagen, `expired` abgelaufen
@@ -168,7 +175,8 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
 - **Mehrsprachig, Englisch ist Standard**, Deutsch die erste Erweiterung (Entscheid 2026-12-07).
   Kein sichtbarer Text steht fest im Code ausserhalb der Wörterbücher: Formular
   `packages/widget/src/messages.ts`, E-Mails `apps/api/src/mail/templates.ts` (`TEXTS`), Seiten der
-  Betreiberin `apps/api/src/routes/actions.ts` (`TEXTS`). Neue Sprache = Eintrag in diesen dreien
+  Betreiberin `apps/api/src/routes/actions.ts` und des Kunden `routes/customer.ts` (je `TEXTS`).
+  Neue Sprache = Eintrag in diesen vieren
   plus `LOCALES` (API: `src/i18n/locale.ts`, Enum `locale` im Schema). Deutsch: Du-Form,
   Schweizer Schreibweise («ss» statt «ß»). Jeder neue Text braucht beide Sprachen.
 - Prettier: keine Semikolons, einfache Anführungszeichen, 100 Zeichen. ESLint flat config.
@@ -230,10 +238,15 @@ Kalender.
   `Retry-After`. Nicht mit einem echten Assistenten ausprobiert.
   Herkunft der Anfrage (`submitted_by`, Migration `0007_peaceful_wolf_cub.sql`) wird der
   Betreiberin angezeigt.
-- Noch nicht gebaut: Alternative vorschlagen (A2/A3), Storno, Zahlungsinformationen/QR-Rechnung in
+- «Alternative vorschlagen» und Storno (Details oben; Migration `0008_free_miek.sql`: Tabelle
+  `request_proposals`, `requests.cancelled_by`/`cancellation_fee`,
+  `settings.free_cancellation_hours`). Der ganze Ablauf – vorschlagen, annehmen, bestätigen,
+  absagen – lief von Hand über HTTP gegen lokales Postgres inkl. E-Mails. Geld fliesst nie
+  automatisch: geschuldete Beträge und Rückerstattungen werden nur angezeigt.
+- Noch nicht gebaut: Zahlungsinformationen/QR-Rechnung in
   der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 234, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 270, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -247,5 +260,5 @@ Kalender.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
 README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), Test mit echtem
-Mail-Anbieter, Widget in die Nuxt-Webseite einbauen, Alternative vorschlagen, Storno, QR-Rechnung,
-Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–30).
+Mail-Anbieter, Widget in die Nuxt-Webseite einbauen, QR-Rechnung,
+Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–31).

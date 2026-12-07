@@ -17,9 +17,10 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
    `settings.availability_mode = unless_blocked` («immer verfügbar, ausser wenn blockiert», ohne
    freigebenden Kalender). Noch offen: Blockierungen nur für einen Standort; Umschalten über eine
    Oberfläche (heute nur in der DB).
-3. **Status «Alternative vorgeschlagen»:** Blockieren die 1–3 vorgeschlagenen Slots provisorisch,
-   bis der Kunde antwortet (24 h)? Dafür fehlt noch eine Tabelle für Vorschläge. Seit dem Entscheid
-   zu Frage 19 blockiert nur `confirmed`; sinngemäss würden Vorschläge dann auch nicht blockieren.
+3. **Status «Alternative vorgeschlagen»:** umgesetzt (2026-12-07). Vorgeschlagene Zeiten
+   blockieren wie offene Anfragen: standardmässig nicht (Frage 19), mit
+   `pending_requests_block` bis zur Antwort des Kunden (24 h). Details unter «Annahmen bei
+   Alternativen und Storno», offene Punkte in Frage 31.
 4. **Bestätigte Termine ausserhalb des Formulars** (geplante Stunden, Serien): Werden sie als
    Anfrage mit Status `confirmed` in der DB erfasst, oder genügt der Eintrag im Google Calendar
    («Blockiert»)? Im zweiten Fall kennt das System den Standort nicht und kann keinen
@@ -124,13 +125,11 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     Pflichtenheft (Abschnitt 10) vorsieht – kommt mit einer Oberfläche. Bitte die deutschen und
     englischen Texte einmal durchlesen.
 25. **Lücken gegenüber dem Pflichtenheft bei den E-Mails:**
-    - Zusage ohne Storno-Link und ohne Zahlungsinformationen: Der Text sagt «Für eine Absage
-      antworten Sie bitte auf diese E-Mail» und «Die Zahlungsinformationen erhalten Sie separat»
-      – das muss die Betreiberin vorerst von Hand einlösen. Die genannte Stornoregel (kostenlos
-      bis 24 h vorher) stammt aus Abschnitt 11.3.
+    - Zusage ohne Zahlungsinformationen: Der Text sagt «Die Zahlungsinformationen erhältst du
+      separat» – das muss die Betreiberin vorerst von Hand einlösen (QR-Rechnung fehlt).
     - «Kalendereinladung» ist ein angehängter Kalendereintrag (.ics), keine Einladung mit Zusage.
-    - «Alternative vorschlagen» (A2/A3), Erinnerung 4 h vor Ablauf (A6) und die Erinnerung an den
-      Kunden fehlen.
+    - Erinnerung 4 h vor Ablauf (A6) und die Erinnerung an den Kunden fehlen.
+    - Erledigt seit 2026-12-07: Storno-Link in der Zusage, «Alternative vorschlagen» (A2/A3).
 26. **Link der Betreiberin:** Wer den Link aus der Benachrichtigung hat, kann die Anfrage
     bestätigen, ablehnen und als bezahlt markieren – ohne Login (so im Pflichtenheft, Abschnitt
     8). Er gilt bis 90 Tage nach dem Termin. Genügt das, oder soll die Seite zusätzlich geschützt
@@ -184,6 +183,48 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Turnstile) oder Bestätigungslink, bevor die Anfrage zählt.
     - Die Einwilligung gibt der Assistent im Namen des Kunden; prüfen lässt sich das nicht.
     - Mit einem echten Assistenten ist das noch nicht ausprobiert.
+
+31. **Alternativen und Storno – bitte bestätigen:**
+    - **Annahme einer Alternative bestätigt nicht automatisch.** Nimmt der Kunde einen Vorschlag
+      an, ist die Anfrage für diese Zeit wieder offen: Die Betreiberin bucht das Studio und
+      bestätigt wie gewohnt. Grund: Eine Zusage geht erst raus, wenn der Raum gebucht ist. Ist
+      das so gewünscht, oder soll die Annahme direkt als Zusage gelten?
+    - **Kunde kann eine offene Anfrage zurückziehen** (Link in der Eingangsbestätigung). Das
+      steht so nicht im Pflichtenheft.
+    - **Stornofrist:** 24 h vor dem Termin (`settings.free_cancellation_hours`), wie in Abschnitt
+      11.3 für Assessment und Einzelstunde. «Geplante Stunden» (Serie, 7 Tage) sind nicht
+      abgebildet.
+    - **Geld fliesst nie automatisch:** Bleibt nach später Absage der Betrag geschuldet oder ist
+      eine Rückerstattung fällig, steht das in der E-Mail an die Betreiberin und auf ihrer Seite;
+      einziehen bzw. zurückzahlen muss sie selbst.
+    - **Link des Kunden:** Wer die E-Mail des Kunden hat, kann für ihn annehmen, zurückziehen
+      oder absagen – ohne Login. Der Link gilt bis 60 Tage nach der ursprünglich angefragten
+      Zeit. Er ist ein anderer als der Link der Betreiberin und öffnet deren Seite nicht.
+    - **Solange Vorschläge beim Kunden liegen**, kann die Betreiberin die Anfrage nicht ändern
+      oder ablehnen; nach 24 h ohne Antwort verfällt sie.
+
+## Annahmen bei Alternativen und Storno
+
+- **Vorschlagen:** Die Betreiberin wählt auf ihrer Seite 1–3 Zeiten aus den jetzt anfragbaren
+  Zeiten des gleichen Angebots, wochenweise blätterbar, an allen aktiven Standorten (welche
+  Standorte der Kunde im Formular gewählt hatte, wird nicht gespeichert). Die ursprünglich
+  angefragte Zeit ist damit vom Tisch.
+- **Frist:** Der Kunde hat ab dem Vorschlag die Antwortfrist (24 h); danach verfällt die Anfrage
+  mit der üblichen «verfallen»-E-Mail.
+- **Annehmen:** Die gewählte Zeit wird nochmals geprüft (Kalender und bestätigte Termine). Ist
+  sie inzwischen weg, sieht der Kunde das sofort und kann eine andere wählen. «Keine davon passt
+  mir» zieht die Anfrage zurück.
+- **Storno durch den Kunden:** bis 24 h vor dem Termin kostenlos, danach bleibt der volle Betrag
+  geschuldet. Die Seite sagt vor dem Absagen, was gilt. Massgeblich sind echte Stunden.
+- **Storno durch die Betreiberin:** jederzeit bis zum Terminbeginn, für den Kunden immer
+  kostenlos; ihre Nachricht (z. B. ein Ersatztermin) steht in der E-Mail an den Kunden.
+- **Nach dem Storno** ist die Zeit wieder anfragbar. Die Studiobuchung storniert die
+  Betreiberin selbst; die E-Mail an sie erinnert daran.
+- **Zahlungsstatus:** rechtzeitig storniert und noch nicht bezahlt ⇒ nichts mehr geschuldet;
+  bereits bezahlt ⇒ bleibt «bezahlt» mit Hinweis «bitte zurückerstatten»; zu spät storniert ⇒
+  bleibt «offen», und die Kontaktdaten bleiben bis zur Zahlung erhalten (vgl. Frage 23).
+- **Adresse:** Die Seite des Kunden zeigt Studio und Adresse nur bei bestätigtem Termin (K8).
+- **Öffnen eines Links ändert nichts**, auch beim Kunden: erst der Knopf.
 
 ## Annahmen im Formular
 
