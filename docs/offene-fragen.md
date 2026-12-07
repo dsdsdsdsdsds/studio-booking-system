@@ -228,6 +228,12 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Zahlungseingang im E-Banking ersetzt das nicht (sie steht nicht auf der Rechnung).
     - **Zahlungsfrist – entschieden (2026-12-07): sofort fällig.** Steht auf der Rechnung und im
       Text der Zusage.
+      Vor der Anfrage steht es nur in den AGB (Entscheid: «AGB reicht», kein Satz im Formular)
+      – die AGB müssen es also enthalten, und `settings.terms_url` muss gesetzt sein.
+    - **Adresse des Kunden:** Das Formular fragt sie bewusst nicht ab. Vorschlag (noch nicht
+      entschieden): jeder Termin bleibt eine eigene Rechnung unter CHF 400; wer eine Rechnung
+      mit Adresse braucht (z. B. für die Krankenkasse), trägt sie nach der Zusage über seinen
+      Link selbst ein und erhält die Rechnung neu. Nicht gebaut.
     - **Kein Zahlungspflichtiger auf der Rechnung:** Das Feld bleibt leer, weil keine Adresse
       des Kunden erhoben wird (Pflichtenheft: «Angaben zum Zahlungspflichtigen sind optional»).
     - **Unbrauchbares Konto** (Tippfehler in der IBAN, ausländische IBAN, andere Währung als
