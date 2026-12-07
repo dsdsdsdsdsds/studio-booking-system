@@ -78,6 +78,7 @@ interface Texts {
     subject: (reference: string, offer: string, location: string, when: string) => string
     intro: string
     customerLanguage: (language: string) => string
+    viaAssistant: string
     intendedStudio: (studio: string) => string
     bookStudio: (url: string) => string
     bookFirst: string
@@ -142,7 +143,9 @@ const TEXTS: Record<Locale, Texts> = {
       subject: (reference, offer, location, when) =>
         `New request ${reference}: ${offer}, ${location}, ${when}`,
       intro: 'New request through the form.',
-      customerLanguage: (language) => `The customer used the form in ${language}.`,
+      customerLanguage: (language) => `Language of the request: ${language}.`,
+      viaAssistant:
+        'Sent by an AI assistant on behalf of the customer (according to the assistant itself).',
       intendedStudio: (studio) => `Intended studio: ${studio}`,
       bookStudio: (url) => `Book the studio: ${url}`,
       bookFirst: 'Please book the studio first, then confirm.',
@@ -207,7 +210,9 @@ const TEXTS: Record<Locale, Texts> = {
       subject: (reference, offer, location, when) =>
         `Neue Anfrage ${reference}: ${offer}, ${location}, ${when}`,
       intro: 'Neue Anfrage über das Formular.',
-      customerLanguage: (language) => `Sprache des Kunden im Formular: ${language}.`,
+      customerLanguage: (language) => `Sprache der Anfrage: ${language}.`,
+      viaAssistant:
+        'Gesendet von einem KI-Assistenten im Auftrag des Kunden (laut eigener Angabe des Assistenten).',
       intendedStudio: (studio) => `Vorgesehenes Studio: ${studio}`,
       bookStudio: (url) => `Studio buchen: ${url}`,
       bookFirst: 'Bitte zuerst das Studio buchen, dann bestätigen.',
@@ -334,6 +339,7 @@ function operatorNotice(context: MailContext): MailMessage {
       ]),
       '',
       t.operator.customerLanguage(TEXTS[request.locale].languageName),
+      request.submittedBy === 'assistant' ? t.operator.viaAssistant : null,
       '',
       t.operator.intendedStudio(studio ? `${studio.name}${room ? `, ${room.name}` : ''}` : '–'),
       studio?.bookingPortalUrl ? t.operator.bookStudio(studio.bookingPortalUrl) : null,

@@ -71,6 +71,7 @@ describe('submitRequest', () => {
         customerPhone: '+41 79 000 00 00',
         message: 'Rückenprobleme',
         locale: 'de',
+        submittedBy: 'person',
         personalDataRemovedAt: null,
         startsAt: wed(10),
         endsAt: wed(11),

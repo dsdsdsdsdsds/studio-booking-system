@@ -64,6 +64,16 @@ describe('POST /v1/requests', () => {
     })
   })
 
+  it('stores who sent the request and rejects unknown values', async () => {
+    const { post, requests } = setup()
+    expect((await post({ ...validBody, submittedBy: 'assistant' })).status).toBe(201)
+    expect(requests.requests[0]?.submittedBy).toBe('assistant')
+    expect((await post({ ...validBody, email: 'b@example.test' })).status).toBe(201)
+    expect(requests.requests[1]?.submittedBy).toBe('person')
+    const invalid = await post({ ...validBody, email: 'c@example.test', submittedBy: 'robot' })
+    expect(invalid.status).toBe(400)
+  })
+
   it('stores the language of the form and answers in it', async () => {
     const { post, requests } = setup()
     const response = await post({ ...validBody, locale: 'de-CH' })

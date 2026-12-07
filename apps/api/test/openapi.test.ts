@@ -136,6 +136,16 @@ describe('the description matches what the API really does', () => {
   })
 })
 
+describe('spam protection stays undisclosed', () => {
+  it('neither description tells how the spam trap works', async () => {
+    const { app } = setup()
+    const guide = await (await app.request('/llms.txt')).text()
+    for (const text of [JSON.stringify(document), guide]) {
+      expect(text).not.toMatch(/website|honeypot|spam|trap|silently/i)
+    }
+  })
+})
+
 describe('GET /llms.txt', () => {
   it('explains to an assistant how to make a request and what to respect', async () => {
     const { app } = setup()
@@ -149,7 +159,7 @@ describe('GET /llms.txt', () => {
       'POST https://api.example.test/v1/requests',
       'A request is not a booking',
       'consent: true',
-      'Never send the field `website`',
+      'submittedBy: "assistant"',
       'Retry-After',
     ]) {
       expect(text).toContain(expected)

@@ -54,6 +54,8 @@ export const mailKind = pgEnum('mail_kind', [
 ])
 /** Languages of form, e-mails and operator pages (see `src/i18n/locale.ts`). */
 export const locale = pgEnum('locale', ['en', 'de'])
+/** Who sent a request, as declared by the sender: a person through the form or an AI assistant. */
+export const submitter = pgEnum('submitter', ['person', 'assistant'])
 export const mailStatus = pgEnum('mail_status', ['pending', 'sent', 'failed'])
 /** `not_applicable` = paid via the studio, no payment status kept here. */
 export const paymentStatus = pgEnum('payment_status', ['not_applicable', 'open', 'paid'])
@@ -249,6 +251,8 @@ export const requests = pgTable(
     message: text('message'),
     /** Language the customer used; their e-mails are written in it. */
     locale: locale('locale').notNull().default('en'),
+    /** Self-declared and not verifiable; shown to the operator. */
+    submittedBy: submitter('submitted_by').notNull().default('person'),
     /** Set when the retention run has removed the personal data that is no longer needed. */
     personalDataRemovedAt: timestamp('personal_data_removed_at', { withTimezone: true }),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),

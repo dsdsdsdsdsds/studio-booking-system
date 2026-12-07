@@ -182,11 +182,12 @@ const schemas = {
           'privacyUrl of the configuration). An assistant must only send true if the person it ' +
           'acts for has agreed.',
       },
-      website: {
+      submittedBy: {
         type: 'string',
+        enum: ['person', 'assistant'],
         description:
-          'Spam trap. Do NOT send this field or leave it empty: a request with a value here is ' +
-          'answered like a success but silently discarded.',
+          'Who sends the request. An AI assistant or other program acting for a customer sends ' +
+          '"assistant", so that the trainer knows; default "person".',
       },
     },
   },
@@ -249,7 +250,8 @@ Rules for programs and assistants acting for a customer:
 - Use the real name, e-mail address and phone number of the person; the answer goes to that
   e-mail address.
 - Send \`consent: true\` only if that person agrees to the use of the details.
-- Never send the field \`website\`.
+- Send \`submittedBy: "assistant"\`, so that the trainer knows who she is dealing with.
+- Send only the fields described here.
 - A slot can disappear at any moment: on \`409 slot_unavailable\` load the slots again.
 - At most a handful of requests per client in ten minutes; on \`429\` wait for \`Retry-After\`.
 - Tell the person that the request still has to be confirmed.`
@@ -345,6 +347,7 @@ export function buildOpenApiDocument(options: { serverUrl: string }) {
                   phone: '+41 79 123 45 67',
                   message: 'First session, lower back pain.',
                   locale: 'en',
+                  submittedBy: 'assistant',
                   consent: true,
                 },
               },
@@ -397,7 +400,7 @@ Machine-readable description (OpenAPI 3.1): ${base}/v1/openapi.json
 1. GET ${base}/v1/config – offers, locations, answer time, link to the privacy policy.
 2. GET ${base}/v1/slots?offer=<offer slug>&locations=<location slugs> – times that can be requested now.
 3. POST ${base}/v1/requests (JSON) – location, offer, the unchanged \`start\` of one slot, name,
-   email, phone, optional message and locale, and \`consent: true\`.
+   email, phone, optional message and locale, \`submittedBy\` and \`consent: true\`.
 
 ## Rules
 
@@ -405,7 +408,9 @@ Machine-readable description (OpenAPI 3.1): ${base}/v1/openapi.json
   sent to that e-mail address.
 - Send \`consent: true\` only if the person agrees that the details are used to process the
   request.
-- Never send the field \`website\` (spam trap: such a request is silently discarded).
+- Send \`submittedBy: "assistant"\`, so that the trainer knows the request comes from an
+  assistant acting for a person.
+- Send only the fields named in the description; anything else may get the request discarded.
 - If the answer is 409, the time was taken in the meantime: load the slots again and choose
   another one. Do not retry the same time.
 - At most a few requests per ten minutes; on 429 wait for the number of seconds in Retry-After.

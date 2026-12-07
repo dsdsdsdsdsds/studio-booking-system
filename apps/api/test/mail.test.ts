@@ -411,7 +411,8 @@ describe('languages', () => {
 
     // The operator of this tenant reads German, and learns which language the customer used.
     expect(operator!.subject).toContain('Neue Anfrage A-TEST1: Einzelstunde, Zug')
-    expect(operator!.text).toContain('Sprache des Kunden im Formular: English.')
+    expect(operator!.text).toContain('Sprache der Anfrage: English.')
+    expect(operator!.text).not.toContain('KI-Assistenten')
     expect(operator!.text).toContain('Back pain')
   })
 
@@ -443,7 +444,7 @@ describe('languages', () => {
     )
     for (const expected of [
       'New request through the form.',
-      'The customer used the form in Deutsch.',
+      'Language of the request: Deutsch.',
       'Intended studio: Studio Mojo, Raum 1',
       'Please book the studio first, then confirm.',
       'Confirm: https://api.example.test/a/',
@@ -460,5 +461,19 @@ describe('languages', () => {
       'Wednesday, 9 December 2026, 10:00–11:30',
     )
     expect(formatDeadline(zh(2026, 7, 1, 8), TZ, 'en')).toBe('Wednesday, 1 July 2026, 08:00')
+  })
+})
+
+describe('requests sent by an AI assistant', () => {
+  it('tells the operator, in her e-mail and on her page, but not the customer', async () => {
+    const { deps, mailDeps, mailer, requests } = requestDeps()
+    await submitRequest(deps, anna({ submittedBy: 'assistant' }))
+    expect(requests.requests[0]?.submittedBy).toBe('assistant')
+    await deliverMail(mailDeps, 'default')
+    const [customer, operator] = mailer.sent
+    expect(operator!.text).toContain(
+      'Gesendet von einem KI-Assistenten im Auftrag des Kunden (laut eigener Angabe des Assistenten).',
+    )
+    expect(customer!.text).not.toContain('Assistent')
   })
 })

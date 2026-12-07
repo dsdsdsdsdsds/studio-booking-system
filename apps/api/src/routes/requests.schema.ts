@@ -30,6 +30,8 @@ export const requestBodySchema = z.object({
   message: z.string().trim().max(2000).optional(),
   /** Language of the form; the customer's e-mails are written in it. Unknown → English. */
   locale: z.string().max(20).optional(),
+  /** An AI assistant acting for the customer declares itself; shown to the operator. */
+  submittedBy: z.enum(['person', 'assistant']).optional(),
   /** Consent to the privacy policy (K6); the form cannot be sent without it. */
   consent: z.literal(true, { errorMap: () => ({ message: 'consent is required' }) }),
   /** Honeypot (K7): hidden in the form, so only bots fill it in. */

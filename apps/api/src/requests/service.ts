@@ -53,6 +53,8 @@ export interface SubmitRequestInput {
   message?: string
   /** Language the customer used; default English. */
   locale?: Locale
+  /** Declared by the sender: an assistant acting for the customer says so. Default: person. */
+  submittedBy?: 'person' | 'assistant'
 }
 
 /** What the customer gets back; never contains the studio address (K8) or internal IDs. */
@@ -169,6 +171,7 @@ export async function submitRequest(
         customerPhone: input.phone,
         message: input.message === undefined || input.message === '' ? null : input.message,
         locale: input.locale ?? DEFAULT_LOCALE,
+        submittedBy: input.submittedBy ?? 'person',
         startsAt: slot.start,
         endsAt: slot.end,
         durationMinutes: offer.durationMinutes,

@@ -82,6 +82,7 @@ export function requestsRoute(options: RequestsRouteOptions) {
           email: body.email,
           phone: body.phone,
           locale: resolveLocale(body.locale),
+          ...(body.submittedBy ? { submittedBy: body.submittedBy } : {}),
           ...(body.message !== undefined ? { message: body.message } : {}),
         })
         const { created, ...publicReceipt } = receipt

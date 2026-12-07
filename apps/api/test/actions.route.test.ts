@@ -163,7 +163,19 @@ describe('operator pages behind the signed link', () => {
 
   it('shows the language the customer used', async () => {
     const { get } = await setup()
-    expect(await (await get()).text()).toContain('Deutsch')
+    const page = await (await get()).text()
+    expect(page).toContain('Deutsch')
+    expect(page).not.toContain('KI-Assistenten')
+  })
+
+  it('shows that a request was sent by an AI assistant', async () => {
+    const context = requestDeps()
+    const app = buildApp(context)
+    await submitRequest(context.deps, anna({ submittedBy: 'assistant' }))
+    const path = new URL(manageUrl(context.requests.requests[0]!, context.mailDeps)).pathname
+    expect(await (await app.request(path)).text()).toContain(
+      'einem KI-Assistenten im Auftrag des Kunden (eigene Angabe)',
+    )
   })
 })
 

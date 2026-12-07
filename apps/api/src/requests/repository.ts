@@ -32,6 +32,8 @@ export interface RequestRecord {
   message: string | null
   /** Language the customer used; their e-mails are written in it. */
   locale: Locale
+  /** Who sent the request, as declared by the sender (not verifiable). */
+  submittedBy: 'person' | 'assistant'
   personalDataRemovedAt: EpochMs | null
   startsAt: EpochMs
   endsAt: EpochMs
