@@ -56,16 +56,17 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     «Blockiert»-Kalendern blockiert auch ein «frei» markierter Termin; im «Verfügbar»-Kalender und
     in Freigabefenster-Feeds zählt er nicht. Passt das, oder sollen «frei» markierte Termine in den
     Studio-Kalendern den Raum nicht belegen?
-15. **Vorläufige Termine in Studio-Kalendern** (PTminder/Kenko, Status «tentative»): blockieren
-    aktuell den Raum. Richtig so?
-16. **Zeitzone für ganztägige und «floating» Termine:** Es gilt fest Europe/Zurich
-    (`DEFAULT_TIMEZONE`), nicht die Zeitzone aus `settings` des Mandanten. Für einen Mandanten in
-    der Schweiz gleichwertig; vor dem SaaS-Ausbau je Mandant auflösen.
-17. **Abruf nur bei Bedarf:** Kalender werden bei einer Slot-Abfrage geladen (danach 2 min
-    zwischengespeichert), es gibt keinen Hintergrund-Abgleich. Die erste Abfrage nach einer Pause
-    wartet auf alle Feeds (Zeitlimit je Abruf 10 s), und `last_synced_at` (A8) zeigt den letzten
-    Abruf, nicht einen regelmässigen Takt. Genügt das für den Lean Start, oder soll ein Job die
-    Feeds z. B. alle 5 min laden?
+15. **Vorläufige Termine in Studio-Kalendern** (PTminder/Kenko, Status «tentative»): entschieden
+    (2026-12-07). Sie blockieren den Raum. Das soll im System einstellbar werden (Standard:
+    blockiert) – noch nicht umgesetzt, heute fest in `apps/api/src/calendar/events.ts`.
+16. **Zeitzone für ganztägige und «floating» Termine:** entschieden (2026-12-07). Massgeblich ist
+    die Zeitzone, in der das Studio steht. Heute gilt fest Europe/Zurich (`DEFAULT_TIMEZONE`), was
+    für Zug und Zürich dasselbe ist; beim Ausbau auf die Zeitzone des Standorts
+    (`locations.timezone`) umstellen.
+17. **Abruf nur bei Bedarf:** entschieden (2026-12-07). Für den Lean Start genügt es, dass Kalender
+    bei einer Slot-Abfrage geladen werden (danach 2 min zwischengespeichert). Ein
+    Hintergrund-Abgleich folgt, sobald die Admin-Anzeige des Sync-Status (A8) kommt oder die erste
+    Ladezeit stört.
 18. **Einladungen im eigenen Kalender:** Ein Termin, den die Betreiberin abgelehnt hat, blockiert
     im «Blockiert»-Kalender trotzdem (der Antwortstatus wird nicht ausgewertet). Relevant, falls
     dort Einladungen landen.
