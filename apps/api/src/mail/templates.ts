@@ -4,7 +4,9 @@ import type { MailKind, ProposalRecord, RequestRecord } from '../requests/reposi
 import type { LocationConfig, OfferConfig, StudioConfig, TenantConfig } from '../slots/repository'
 import { formatAppointment, formatDeadline, formatMoney } from './format'
 import { buildCalendarEntry } from './ics'
-import type { MailMessage } from './mailer'
+import type { MailAttachment, MailMessage } from './mailer'
+import { qrBillData } from '../payment/qr-bill'
+import type { QrBillDocument } from '../payment/qr-bill'
 
 /** Addresses and links that are the same for every e-mail of this instance. */
 export interface MailSettings {
@@ -34,6 +36,8 @@ export interface MailContext {
   manageUrl: string
   /** Link to the customer's own page: accept an alternative, cancel or withdraw. */
   customerUrl: string
+  /** QR-bill for the confirmation, created right before sending; `null` = none. */
+  bill: MailAttachment | null
 }
 
 /**
@@ -74,11 +78,13 @@ interface Texts {
     addressSeparately: string
     calendarEntry: string
     paymentSeparately: string
+    paymentBill: (amount: string) => string
     paymentViaStudio: string
     cancellation: (hours: number) => string
     howToCancel: (url: string) => string
     calendarDescription: (reference: string) => string
   }
+  bill: { title: string; filename: (reference: string) => string }
   declined: { subject: (reference: string) => string; intro: string }
   expired: { subject: (reference: string) => string; intro: string; apology: string }
   alternatives: {
@@ -159,12 +165,15 @@ const TEXTS: Record<Locale, Texts> = {
       addressSeparately: 'I will send you the exact address separately.',
       calendarEntry: 'You will find the appointment attached as a calendar entry (.ics).',
       paymentSeparately: 'You will receive the payment details separately.',
+      paymentBill: (amount) =>
+        `Payment: the QR-bill for ${amount} is attached (PDF). You can scan it with your banking app.`,
       paymentViaStudio: 'Payment is made directly through the studio.',
       cancellation: (hours) =>
         `Cancellation: free of charge up to ${hours} hours before the appointment; after that the full amount is due.`,
       howToCancel: (url) => `To cancel, use this link: ${url}`,
       calendarDescription: (reference) => `Request number ${reference}`,
     },
+    bill: { title: 'QR-bill', filename: (reference) => `qr-bill-${reference}.pdf` },
     declined: {
       subject: (reference) => `Your request ${reference}`,
       intro:
@@ -260,12 +269,15 @@ const TEXTS: Record<Locale, Texts> = {
       addressSeparately: 'Die genaue Adresse teile ich dir separat mit.',
       calendarEntry: 'Den Termin findest du im Anhang als Kalendereintrag (.ics).',
       paymentSeparately: 'Die Zahlungsinformationen erhältst du separat.',
+      paymentBill: (amount) =>
+        `Bezahlung: Die QR-Rechnung über ${amount} findest du im Anhang (PDF). Du kannst sie mit deiner E-Banking-App scannen.`,
       paymentViaStudio: 'Die Bezahlung erfolgt direkt über das Studio.',
       cancellation: (hours) =>
         `Absage: kostenlos bis ${hours} Stunden vor dem Termin, danach wird der volle Betrag fällig.`,
       howToCancel: (url) => `Absagen kannst du über diesen Link: ${url}`,
       calendarDescription: (reference) => `Anfragenummer ${reference}`,
     },
+    bill: { title: 'QR-Rechnung', filename: (reference) => `qr-rechnung-${reference}.pdf` },
     declined: {
       subject: (reference) => `Deine Anfrage ${reference}`,
       intro:
@@ -497,14 +509,62 @@ function confirmed(context: MailContext): MailMessage | null {
       t.confirmed.calendarEntry,
       request.paymentStatus === 'not_applicable'
         ? t.confirmed.paymentViaStudio
-        : t.confirmed.paymentSeparately,
+        : context.bill
+          ? t.confirmed.paymentBill(formatMoney(request.amountRappen, request.currency))
+          : t.confirmed.paymentSeparately,
       '',
       t.confirmed.cancellation(config.freeCancellationHours),
       t.confirmed.howToCancel(context.customerUrl),
       signOff(context, locale),
     ),
-    [{ filename: 'termin.ics', content: entry, contentType: 'text/calendar; charset=utf-8' }],
+    [
+      { filename: 'termin.ics', content: entry, contentType: 'text/calendar; charset=utf-8' },
+      ...(context.bill ? [context.bill] : []),
+    ],
   )
+}
+
+/**
+ * The QR-bill that belongs to the confirmation, in the customer's language – or `null` if the
+ * studio charges, the payee is not set up or its account is not usable.
+ */
+export function confirmationBill(
+  context: MailContext,
+  now: number,
+): { filename: string; document: QrBillDocument } | null {
+  const { request, config, offer, location } = context
+  if (request.paymentStatus !== 'open' || !config.payee) return null
+  const data = qrBillData(config.payee, request)
+  if (!data) return null
+  const locale = request.locale
+  const t = TEXTS[locale]
+  const { payee } = config
+  return {
+    filename: t.bill.filename(request.reference),
+    document: {
+      data,
+      language: locale === 'de' ? 'DE' : 'EN',
+      title: t.bill.title,
+      sender: [
+        payee.name,
+        [payee.street, payee.buildingNumber].filter(Boolean).join(' '),
+        `${payee.postalCode} ${payee.city}`,
+      ].filter((line) => line.length > 0),
+      rows: [
+        [
+          t.labels.offer,
+          `${localized(offer.name, offer.nameI18n, locale)} (${request.durationMinutes} ${t.minutes})`,
+        ],
+        [
+          t.labels.date,
+          formatAppointment(request.startsAt, request.endsAt, location.timezone, locale),
+        ],
+        [t.labels.price, formatMoney(request.amountRappen, request.currency)],
+        [t.labels.reference, request.reference],
+      ],
+      createdAt: new Date(now),
+    },
+  }
 }
 
 function declined(context: MailContext): MailMessage | null {

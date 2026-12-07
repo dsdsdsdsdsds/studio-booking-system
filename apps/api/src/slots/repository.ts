@@ -51,6 +51,19 @@ export interface LocationConfig {
   availabilitySources: CalendarSource[]
 }
 
+/** Account and address printed on the QR-bill. */
+export interface PayeeConfig {
+  name: string
+  /** IBAN or QR-IBAN, as entered (validated when a bill is created). */
+  iban: string
+  street: string | null
+  buildingNumber: string | null
+  postalCode: string
+  city: string
+  /** Two-letter country code. */
+  country: string
+}
+
 /** Everything the slot calculation needs to know about one tenant. */
 export interface TenantConfig {
   tenantId: string
@@ -69,6 +82,8 @@ export interface TenantConfig {
   /** Links shown in the form next to the consent (K6). */
   privacyUrl: string | null
   termsUrl: string | null
+  /** Who receives direct payments; `null` = not set up, no QR-bill is created. */
+  payee: PayeeConfig | null
   offers: OfferConfig[]
   /** In display order. */
   locations: LocationConfig[]

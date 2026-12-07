@@ -80,6 +80,12 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     Wiederholung mit wachsenden Pausen, Zustellung «mindestens einmal». `createMailPump` verhindert
     parallele Läufe. `mailer.ts`: `Mailer`-Interface, In-Memory (Tests), `LogMailer` (Entwicklung);
     `smtp.ts`: nodemailer. `ics.ts`: Kalendereintrag der Zusage (über ical.js).
+  - `src/payment/qr-bill.ts` – QR-Rechnung der Zusage (Pflichtenheft 11.2) mit **swissqrbill** und
+    pdfkit: `paymentReference` (aus der Anfragenummer: `RF…` bei normaler IBAN, 27 Ziffern bei
+    QR-IBAN), `qrBillData` (`null`, wenn keine gültige Rechnung möglich ist), `renderQrBill` (PDF).
+    Empfänger aus `settings.payee_*` (`TenantConfig.payee`). `deliverMail` erzeugt das PDF direkt
+    vor dem Versand der Zusage; scheitert das, geht die Zusage ohne Rechnung hinaus
+    (`onBillFailure`, Warnung im Log). Texte dazu in `templates.ts` (`confirmationBill`).
   - `src/i18n/locale.ts` – `Locale` (`en` | `de`), `resolveLocale` (`de-CH` → `de`, unbekannt →
     `en`), `localized` für übersetzbare Daten (`offers.name_i18n`,
     `studios.area_description_i18n`; Basistext ist Rückfall). Die Anfrage speichert die Sprache
@@ -245,10 +251,15 @@ Kalender.
   `settings.free_cancellation_hours`). Der ganze Ablauf – vorschlagen, annehmen, bestätigen,
   absagen – lief von Hand über HTTP gegen lokales Postgres inkl. E-Mails. Geld fliesst nie
   automatisch: geschuldete Beträge und Rückerstattungen werden nur angezeigt.
-- Noch nicht gebaut: Zahlungsinformationen/QR-Rechnung in
-  der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
+- QR-Rechnung in der Zusage (Details oben; Migration `0009_icy_puma.sql`: `settings.payee_*`).
+  Der Seed setzt keinen Empfänger, ohne ihn bleibt der Satz «Zahlungsinformationen separat».
+  Geprüft von Hand: PDF in beiden Sprachen angesehen, QR-Code zurückgelesen (normale IBAN und
+  QR-IBAN, Beispielkonten aus der SIX-Dokumentation), Empfänger aus lokalem Postgres geladen,
+  PDF-Anhang über SMTP verschickt. **Nie mit einer Banking-App gescannt.** Die Seite der
+  Betreiberin zeigt die Zahlungsreferenz.
+- Noch nicht gebaut: TWINT-/Payrexx-Link, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 273, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 290, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -262,5 +273,6 @@ Kalender.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
 README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), Test mit echtem
-Mail-Anbieter, Widget in die Nuxt-Webseite einbauen, QR-Rechnung,
-Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–31).
+Mail-Anbieter, Zahlungsempfänger erfassen und QR-Rechnung mit einer Banking-App scannen, Widget
+in die Nuxt-Webseite einbauen, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu:
+13–32).

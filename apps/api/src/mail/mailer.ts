@@ -1,6 +1,6 @@
 export interface MailAttachment {
   filename: string
-  content: string
+  content: string | Uint8Array
   contentType: string
 }
 

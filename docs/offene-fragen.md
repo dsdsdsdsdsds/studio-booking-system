@@ -125,8 +125,9 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     Pflichtenheft (Abschnitt 10) vorsieht – kommt mit einer Oberfläche. Bitte die deutschen und
     englischen Texte einmal durchlesen.
 25. **Lücken gegenüber dem Pflichtenheft bei den E-Mails:**
-    - Zusage ohne Zahlungsinformationen: Der Text sagt «Die Zahlungsinformationen erhältst du
-      separat» – das muss die Betreiberin vorerst von Hand einlösen (QR-Rechnung fehlt).
+    - Erledigt seit 2026-12-07: QR-Rechnung in der Zusage (Frage 32). Solange kein
+      Zahlungsempfänger erfasst ist, sagt der Text weiterhin «Die Zahlungsinformationen erhältst
+      du separat» – das muss die Betreiberin dann von Hand einlösen.
     - «Kalendereinladung» ist ein angehängter Kalendereintrag (.ics), keine Einladung mit Zusage.
     - Erinnerung 4 h vor Ablauf (A6) und die Erinnerung an den Kunden fehlen.
     - Erledigt seit 2026-12-07: Storno-Link in der Zusage, «Alternative vorschlagen» (A2/A3).
@@ -201,6 +202,31 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     - **Link des Kunden:** Wer die E-Mail des Kunden hat, kann für ihn annehmen, zurückziehen
       oder absagen – ohne Login. Der Link gilt bis 60 Tage nach der ursprünglich angefragten
       Zeit. Er ist ein anderer als der Link der Betreiberin und öffnet deren Seite nicht.
+
+32. **QR-Rechnung in der Zusage (neu, 2026-12-07)** – gebaut nach Abschnitt 11.2, mit diesen
+    Annahmen und offenen Punkten:
+    - **Braucht von der Betreiberin:** Name, Adresse (Strasse, Nummer, PLZ, Ort) und IBAN des
+      Kontos (Schweiz oder Liechtenstein; normale IBAN oder QR-IBAN). Erfasst wird das in den
+      Einstellungen des Mandanten (`settings.payee_*`, vorerst direkt in der DB), nie im
+      Repository. Ohne diese Angaben wird keine Rechnung erzeugt.
+    - **Noch nie mit einer E-Banking-App gescannt.** Der QR-Code wurde nur mit einer
+      QR-Bibliothek zurückgelesen und gegen den Standard geprüft. Vor dem Start bitte eine
+      Rechnung mit der eigenen Banking-App scannen (ohne zu zahlen).
+    - **Referenz = Anfragenummer:** Bei normaler IBAN steht sie lesbar in der Referenz
+      (`RF37 ATES T1` für `A-TEST1`), bei QR-IBAN als Zahl; zusätzlich immer als Mitteilung.
+      Die Referenz steht auch auf der Seite der Betreiberin, zum Abgleich im E-Banking.
+    - **Mehrwertsteuer:** Das PDF ist ein Zahlschein mit kurzer Kopfzeile, keine Rechnung mit
+      MWST-Nummer und Steuersatz. Ist die Betreiberin MWST-pflichtig? Dann braucht es mehr.
+    - **Zahlungsfrist:** Es wird keine genannt. Soll eine stehen (z. B. «bis zum Termin»)?
+    - **Kein Zahlungspflichtiger auf der Rechnung:** Das Feld bleibt leer, weil keine Adresse
+      des Kunden erhoben wird (Pflichtenheft: «Angaben zum Zahlungspflichtigen sind optional»).
+    - **Unbrauchbares Konto** (Tippfehler in der IBAN, ausländische IBAN, andere Währung als
+      CHF/EUR): Die Zusage geht trotzdem hinaus, ohne Rechnung und mit dem Satz «separat»; im
+      Log steht eine Warnung mit der Anfragenummer. Eine Meldung an die Betreiberin fehlt noch.
+    - **Über das Studio bezahlt** (`payment_route = via_studio`): keine Rechnung, nur Hinweis.
+    - **TWINT/Payrexx-Link** (Empfehlung im Pflichtenheft, «optional»): nicht gebaut.
+    - Die Rechnung wird beim Versand erzeugt und nirgends gespeichert. Nach einer späten Absage
+      (Betrag bleibt geschuldet) wird keine neue verschickt; die aus der Zusage gilt weiter.
 
 ## Annahmen bei Alternativen und Storno
 

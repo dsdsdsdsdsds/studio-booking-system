@@ -1,3 +1,5 @@
+import { formatReference } from 'swissqrbill/utils'
+import { qrBillData } from '../payment/qr-bill'
 import { DAY, HOUR, toZonedParts } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import { Hono } from 'hono'
@@ -52,6 +54,7 @@ interface PageTexts {
     | 'studio'
     | 'price'
     | 'payment'
+    | 'paymentReference'
     | 'name'
     | 'email'
     | 'phone'
@@ -131,6 +134,7 @@ const TEXTS: Record<Locale, PageTexts> = {
       studio: 'Studio',
       price: 'Price',
       payment: 'Payment',
+      paymentReference: 'Payment reference',
       name: 'Name',
       email: 'E-mail',
       phone: 'Phone',
@@ -210,6 +214,7 @@ const TEXTS: Record<Locale, PageTexts> = {
       studio: 'Studio',
       price: 'Preis',
       payment: 'Zahlung',
+      paymentReference: 'Zahlungsreferenz',
       name: 'Name',
       email: 'E-Mail',
       phone: 'Telefon',
@@ -276,6 +281,12 @@ function managePage(
   const owed =
     request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
   const awaitingPayment = owed && request.paymentStatus === 'open'
+  // The reference printed on the QR-bill, to find the payment in the account statement.
+  const bill =
+    owed && request.paymentStatus !== 'not_applicable'
+      ? qrBillData(context.config.payee, request)
+      : null
+  const billReference = bill ? formatReference(bill.reference) : null
   const cancellable = request.status === 'confirmed' && request.startsAt > now
   const refundDue =
     request.status === 'cancelled' && !request.cancellationFee && request.paymentStatus === 'paid'
@@ -319,6 +330,7 @@ function managePage(
         ${row(t.labels.studio, studio ? `${studio.name}${room ? `, ${room.name}` : ''}` : null)}
         ${row(t.labels.price, formatMoney(request.amountRappen, request.currency))}
         ${row(t.labels.payment, owed ? t.payment[request.paymentStatus] : null)}
+        ${row(t.labels.paymentReference, billReference)}
         ${row(t.labels.cancelledBy, request.cancelledBy ? t.cancelledBy[request.cancelledBy] : null)}
         ${row(t.labels.name, request.customerName)} ${row(t.labels.email, request.customerEmail)}
         ${row(t.labels.phone, request.customerPhone)} ${row(t.labels.message, request.message)}

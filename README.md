@@ -174,6 +174,24 @@ Auch der Kunde erhält einen Link (in Eingangsbestätigung, Vorschlag und Zusage
 einen Vorschlag an, zieht die Anfrage zurück oder sagt den Termin ab – kostenlos bis 24 Stunden
 vorher (`settings.free_cancellation_hours`), danach bleibt der Betrag geschuldet.
 
+### QR-Rechnung in der Zusage
+
+Wird direkt an die Betreiberin bezahlt, hängt die Zusage eine QR-Rechnung als PDF an: Betrag des
+Angebots, Referenz aus der Anfragenummer (erscheint auch auf der Seite der Betreiberin, zum
+Abgleich im E-Banking). Dafür braucht es den Zahlungsempfänger in den Einstellungen des Mandanten
+– vorerst direkt in der Datenbank, mit den echten Angaben und **nie im Repository**:
+
+```sql
+update settings set
+  payee_name = '…', payee_iban = 'CH.. …',           -- IBAN oder QR-IBAN (CH/LI)
+  payee_street = '…', payee_building_number = '…',
+  payee_postal_code = '…', payee_city = '…';         -- payee_country: Standard 'CH'
+```
+
+Ohne Name, IBAN, PLZ und Ort – oder mit einer ungültigen IBAN – geht die Zusage ohne Rechnung
+hinaus und kündigt die Zahlungsinformationen «separat» an (bei ungültiger IBAN mit Warnung im
+Log). Vor dem Start einmal eine Rechnung mit der eigenen Banking-App scannen.
+
 Die Texte stehen in `apps/api/src/mail/templates.ts`. Wer den Link aus der Benachrichtigung hat,
 kann die Anfrage bearbeiten: diese E-Mail also nicht weiterleiten.
 
@@ -199,6 +217,7 @@ Das Formular ist gebaut und lokal im Browser durchgespielt, aber noch nicht in d
 eingebaut.
 Die Betreiberin kann andere Zeiten vorschlagen und Termine stornieren; der Kunde nimmt per Link
 an, zieht zurück oder sagt ab.
-Noch nicht umgesetzt: Einbau in die Webseite, QR-Rechnung,
-Kalenderquellen erfassen, Deployment.
+Die Zusage enthält eine QR-Rechnung, sobald der Zahlungsempfänger erfasst ist; mit einer echten
+Banking-App ist sie noch nicht gescannt worden.
+Noch nicht umgesetzt: Einbau in die Webseite, Kalenderquellen erfassen, Deployment.
 Details im Abschnitt «Stand» in [CLAUDE.md](CLAUDE.md).

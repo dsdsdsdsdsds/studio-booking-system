@@ -61,6 +61,7 @@ export function tenantConfig(): TenantConfig {
     operatorLocale: 'de',
     privacyUrl: 'https://www.example.test/datenschutz',
     termsUrl: null,
+    payee: null,
     offers: [
       {
         id: 'o1',

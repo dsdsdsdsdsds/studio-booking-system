@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest'
+import { isQRReferenceValid, isSCORReferenceValid } from 'swissqrbill/utils'
+import { createApp } from '../src/app'
+import { deliverMail, manageUrl } from '../src/mail/delivery'
+import { paymentReference, qrBillData, renderQrBill } from '../src/payment/qr-bill'
+import { confirmRequest, submitRequest } from '../src/requests/service'
+import type { PayeeConfig, TenantConfig } from '../src/slots/repository'
+import { tenantConfig } from './fixtures'
+import { LINK_SECRET, MAIL_SETTINGS, anna, requestDeps } from './requests.fixtures'
+
+// Example accounts from the SIX implementation guidelines, not real ones.
+const IBAN = 'CH58 0079 1123 0008 8901 2'
+const QR_IBAN = 'CH44 3199 9123 0008 8901 2'
+
+const payee = (overrides: Partial<PayeeConfig> = {}): PayeeConfig => ({
+  name: 'Pilates Beispiel',
+  iban: IBAN,
+  street: 'Musterweg',
+  buildingNumber: '7',
+  postalCode: '6300',
+  city: 'Zug',
+  country: 'CH',
+  ...overrides,
+})
+
+const withPayee = (overrides: Partial<PayeeConfig> = {}): TenantConfig => ({
+  ...tenantConfig(),
+  payee: payee(overrides),
+})
+
+const request = { reference: 'A-7K3M9Q', amountRappen: 12000, currency: 'CHF' }
+const input = { tenantSlug: 'default', requestId: 'request-1' }
+
+describe('payment reference', () => {
+  it('keeps the request number readable in a creditor reference for a normal IBAN', () => {
+    const reference = paymentReference('A-7K3M9Q', IBAN)
+    expect(reference).toMatch(/^RF\d{2}A7K3M9Q$/)
+    expect(isSCORReferenceValid(reference!)).toBe(true)
+  })
+
+  it('makes a numeric QR reference for a QR-IBAN', () => {
+    const reference = paymentReference('A-7K3M9Q', QR_IBAN)
+    expect(reference).toMatch(/^\d{27}$/)
+    expect(isQRReferenceValid(reference!)).toBe(true)
+    // A=10, 7=07, K=20, 3=03, M=22, 9=09, Q=26
+    expect(reference!.slice(0, 26)).toBe('00000000000010072003220926')
+  })
+
+  it('gives different requests different references', () => {
+    expect(paymentReference('A-7K3M9Q', IBAN)).not.toBe(paymentReference('A-7K3M9R', IBAN))
+    expect(paymentReference('A-7K3M9Q', QR_IBAN)).not.toBe(paymentReference('A-7K3M9R', QR_IBAN))
+  })
+
+  it('refuses what does not fit instead of cutting it off', () => {
+    expect(paymentReference('A-' + 'X'.repeat(22), IBAN)).toBeNull()
+    expect(paymentReference('A-' + 'X'.repeat(14), QR_IBAN)).toBeNull()
+    expect(paymentReference('--', IBAN)).toBeNull()
+  })
+})
+
+describe('QR-bill data', () => {
+  it('carries account, amount in francs, reference and the request number as message', () => {
+    expect(qrBillData(payee({ iban: 'ch58 0079 1123 0008 8901 2' }), request)).toEqual({
+      creditor: {
+        name: 'Pilates Beispiel',
+        account: 'CH5800791123000889012',
+        address: 'Musterweg',
+        buildingNumber: '7',
+        zip: '6300',
+        city: 'Zug',
+        country: 'CH',
+      },
+      currency: 'CHF',
+      amount: 120,
+      reference: paymentReference('A-7K3M9Q', IBAN),
+      message: 'A-7K3M9Q',
+    })
+  })
+
+  it.each([
+    ['no payee', null, request],
+    ['a mistyped IBAN', payee({ iban: 'CH58 0079 1123 0008 8901 3' }), request],
+    ['a foreign IBAN', payee({ iban: 'DE89 3704 0044 0532 0130 00' }), request],
+    ['something that is no IBAN', payee({ iban: 'Postkonto 80-1234-5' }), request],
+    ['another currency', payee(), { ...request, currency: 'USD' }],
+    ['nothing to pay', payee(), { ...request, amountRappen: 0 }],
+  ])('makes no bill for %s', (_case, who, what) => {
+    expect(qrBillData(who, what)).toBeNull()
+  })
+
+  it('renders a PDF, also for a QR-IBAN and without a street', async () => {
+    for (const who of [payee(), payee({ iban: QR_IBAN, street: null, buildingNumber: null })]) {
+      const pdf = await renderQrBill({
+        data: qrBillData(who, request)!,
+        language: 'DE',
+        title: 'QR-Rechnung',
+        sender: ['Pilates Beispiel'],
+        rows: [['Preis', 'CHF 120.00']],
+        createdAt: new Date(0),
+      })
+      expect(Buffer.from(pdf).subarray(0, 5).toString('latin1')).toBe('%PDF-')
+      expect(pdf.length).toBeGreaterThan(2000)
+    }
+  })
+})
+
+describe('QR-bill in the confirmation', () => {
+  async function confirmed(config: TenantConfig, locale: 'de' | 'en' = 'de') {
+    const context = requestDeps({ config })
+    const failures: string[] = []
+    await submitRequest(context.deps, anna({ locale }))
+    await confirmRequest(context.deps, input)
+    await deliverMail({ ...context.mailDeps, onBillFailure: (r) => failures.push(r) }, 'default')
+    return { mail: context.mailer.sent[2]!, failures }
+  }
+
+  it('attaches the bill and says so, in the language of the customer', async () => {
+    const { mail, failures } = await confirmed(withPayee())
+    expect(mail.attachments!.map((a) => [a.filename, a.contentType])).toEqual([
+      ['termin.ics', 'text/calendar; charset=utf-8'],
+      ['qr-rechnung-A-TEST1.pdf', 'application/pdf'],
+    ])
+    expect(Buffer.from(mail.attachments![1]!.content).subarray(0, 5).toString('latin1')).toBe(
+      '%PDF-',
+    )
+    expect(mail.text).toContain(
+      'Bezahlung: Die QR-Rechnung über CHF 140.00 findest du im Anhang (PDF). Du kannst sie mit deiner E-Banking-App scannen.',
+    )
+    expect(mail.text).not.toContain('separat')
+    expect(failures).toEqual([])
+
+    const english = await confirmed(withPayee(), 'en')
+    expect(english.mail.attachments![1]!.filename).toBe('qr-bill-A-TEST1.pdf')
+    expect(english.mail.text).toContain(
+      'Payment: the QR-bill for CHF 140.00 is attached (PDF). You can scan it with your banking app.',
+    )
+  })
+
+  it('announces the payment details as long as no payee is set up', async () => {
+    const { mail, failures } = await confirmed(tenantConfig())
+    expect(mail.attachments!.map((a) => a.filename)).toEqual(['termin.ics'])
+    expect(mail.text).toContain('Die Zahlungsinformationen erhältst du separat.')
+    expect(failures).toEqual([])
+  })
+
+  it('sends no bill when the studio charges', async () => {
+    const config = withPayee()
+    for (const location of config.locations) {
+      for (const studio of location.studios) studio.paymentRoute = 'via_studio'
+    }
+    const { mail, failures } = await confirmed(config)
+    expect(mail.attachments!.map((a) => a.filename)).toEqual(['termin.ics'])
+    expect(mail.text).toContain('Die Bezahlung erfolgt direkt über das Studio.')
+    expect(failures).toEqual([])
+  })
+
+  it('still confirms when the account is unusable, and reports it', async () => {
+    const { mail, failures } = await confirmed(withPayee({ iban: 'CH58 0079 1123 0008 8901 3' }))
+    expect(mail.attachments!.map((a) => a.filename)).toEqual(['termin.ics'])
+    expect(mail.text).toContain('Die Zahlungsinformationen erhältst du separat.')
+    expect(failures).toEqual(['A-TEST1'])
+  })
+})
+
+describe('payment reference on the operator page', () => {
+  async function page(config: TenantConfig, confirm: boolean) {
+    const context = requestDeps({ config })
+    const app = createApp({
+      ...context.deps,
+      tenantSlug: 'default',
+      corsOrigins: ['https://example.test'],
+      mail: MAIL_SETTINGS,
+      linkSecret: LINK_SECRET,
+    })
+    await submitRequest(context.deps, anna())
+    if (confirm) await confirmRequest(context.deps, input)
+    const path = new URL(manageUrl(context.requests.requests[0]!, context.mailDeps)).pathname
+    return (await app.request(path)).text()
+  }
+
+  it('is shown once the appointment is confirmed and a bill was possible', async () => {
+    const reference = paymentReference('A-TEST1', IBAN)!
+    const shown = await page(withPayee(), true)
+    expect(shown).toContain('Zahlungsreferenz')
+    expect(shown).toContain(reference.replace(/(.{4})(?=.)/g, '$1 '))
+    expect(await page(withPayee(), false)).not.toContain('Zahlungsreferenz')
+    expect(await page(tenantConfig(), true)).not.toContain('Zahlungsreferenz')
+  })
+})

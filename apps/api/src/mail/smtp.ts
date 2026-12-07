@@ -29,7 +29,14 @@ export class SmtpMailer implements Mailer {
       subject: message.subject,
       text: message.text,
       ...(message.replyTo ? { replyTo: message.replyTo } : {}),
-      ...(message.attachments ? { attachments: message.attachments } : {}),
+      ...(message.attachments
+        ? {
+            attachments: message.attachments.map((a) => ({
+              ...a,
+              content: typeof a.content === 'string' ? a.content : Buffer.from(a.content),
+            })),
+          }
+        : {}),
     })
   }
 }

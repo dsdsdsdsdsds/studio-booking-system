@@ -67,6 +67,10 @@ const mailPump = createMailPump(
         : new LogMailer((line) => console.log(line)),
     mail,
     linkSecret,
+    onBillFailure: (reference) =>
+      console.warn(
+        `QR-bill for request ${reference} could not be created (check the payee settings); the confirmation was sent without it.`,
+      ),
   },
   env.TENANT_SLUG,
   (result) => {

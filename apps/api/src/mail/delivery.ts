@@ -5,7 +5,8 @@ import type { RequestRecord, RequestsRepository } from '../requests/repository'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import type { Mailer } from './mailer'
 import type { MailOutbox } from './outbox'
-import { renderMail } from './templates'
+import { renderQrBill } from '../payment/qr-bill'
+import { confirmationBill, renderMail } from './templates'
 import type { MailContext, MailSettings } from './templates'
 
 export interface MailDeps {
@@ -17,6 +18,8 @@ export interface MailDeps {
   mail: MailSettings
   /** Secret for the operator's links. */
   linkSecret: string
+  /** Called with the request number when a QR-bill could not be created (for the log). */
+  onBillFailure?: (reference: string) => void
 }
 
 /** Waiting time after the 1st, 2nd, … failed attempt; after the last one the e-mail is given up. */
@@ -91,6 +94,35 @@ export async function mailContext(
     settings: deps.mail,
     manageUrl: manageUrl(request, deps),
     customerUrl: customerUrl(request, deps),
+    bill: null,
+  }
+}
+
+/**
+ * Creates the QR-bill of a confirmation. A bill that cannot be created must not hold back the
+ * confirmation itself: the e-mail then announces the payment details instead.
+ */
+async function attachBill(deps: MailDeps, context: MailContext): Promise<MailContext> {
+  const { request, config } = context
+  // Nothing to pay here, or the payee is not set up yet.
+  if (request.paymentStatus !== 'open' || request.amountRappen <= 0 || !config.payee) return context
+  const bill = confirmationBill(context, deps.now())
+  if (!bill) {
+    deps.onBillFailure?.(request.reference)
+    return context
+  }
+  try {
+    return {
+      ...context,
+      bill: {
+        filename: bill.filename,
+        content: await renderQrBill(bill.document),
+        contentType: 'application/pdf',
+      },
+    }
+  } catch {
+    deps.onBillFailure?.(context.request.reference)
+    return context
   }
 }
 
@@ -120,7 +152,9 @@ export async function deliverMail(deps: MailDeps, tenantSlug: string): Promise<D
   if (!config) return result
 
   for (const mail of await deps.outbox.listDue(config.tenantId, deps.now(), BATCH_SIZE)) {
-    const context = await mailContext(deps, config, mail.requestId)
+    const loaded = await mailContext(deps, config, mail.requestId)
+    const context =
+      loaded && mail.kind === 'request_confirmed_customer' ? await attachBill(deps, loaded) : loaded
     const message = context ? renderMail(mail.kind, context) : null
     if (!message) {
       await deps.outbox.markFailed(config.tenantId, mail.id, 'NO_RECIPIENT', null)
