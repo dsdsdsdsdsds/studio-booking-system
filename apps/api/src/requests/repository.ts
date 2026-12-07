@@ -17,6 +17,7 @@ export type MailKind =
   | 'request_cancelled_operator'
   | 'invoice_customer'
   | 'request_expiring_operator'
+  | 'series_confirmed_customer'
 
 /** A stored request. Contact data belongs to the request; there is no customer base. */
 export interface RequestRecord {
@@ -54,6 +55,13 @@ export interface RequestRecord {
   cancelledBy: 'customer' | 'operator' | null
   /** The customer cancelled too late: the full amount stays due. */
   cancellationFee: boolean
+  /**
+   * Appointments booked and billed together (a series) share this: the id of the series'
+   * first request. `null` for a single request.
+   */
+  seriesId: string | null
+  /** Booked later to make up for a cancelled appointment of the series; not billed again. */
+  seriesReplacement: boolean
   createdAt: EpochMs
 }
 
@@ -149,6 +157,12 @@ export interface RequestsRepository {
   listCurrent(tenantId: string, now: EpochMs, alsoIds: readonly string[]): Promise<RequestRecord[]>
   /** Confirmed appointments that end after `from`, earliest first (for the appointments feed). */
   listConfirmed(tenantId: string, from: EpochMs): Promise<RequestRecord[]>
+  /** Makes these requests one series, named after its first request `leadId`. */
+  formSeries(tenantId: string, leadId: string, ids: readonly string[]): Promise<void>
+  /** Series with an appointment that was cancelled without being forfeited. */
+  seriesWithCancellations(tenantId: string): Promise<string[]>
+  /** All requests of a series, earliest appointment first. */
+  listSeries(tenantId: string, seriesId: string): Promise<RequestRecord[]>
   /** Changes the status if it is still `change.from`, and logs the change. */
   changeStatus(tenantId: string, id: string, change: StatusChange): Promise<ChangeStatusResult>
   /** Alternatives proposed for a request, earliest first. */

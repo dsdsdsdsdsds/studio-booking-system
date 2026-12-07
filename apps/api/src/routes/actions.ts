@@ -8,9 +8,10 @@ import { html } from 'hono/html'
 import { DEFAULT_LOCALE, localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import { verifyManageToken } from '../links/tokens'
+import { makeUpPath } from './admin-booking'
 import { layout, respond, row } from './pages'
 import type { Page } from './pages'
-import { mailContext } from '../mail/delivery'
+import { mailContext, paymentOf } from '../mail/delivery'
 import {
   formatAppointment,
   formatDate,
@@ -28,6 +29,7 @@ import {
   markRequestPaid,
   proposeAlternatives,
 } from '../requests/service'
+import { appointmentsToMakeUp } from '../requests/series'
 import { SlotsQueryError, parseBound, searchSlots } from '../slots/service'
 import type { RequestErrorCode, RequestsServiceDeps } from '../requests/service'
 
@@ -69,6 +71,17 @@ interface PageTexts {
   languages: Record<Locale, string>
   assistant: string
   byOperator: string
+  series: {
+    title: (reference: string) => string
+    intro: (total: string) => string
+    thisOne: string
+    makeUpAppointment: string
+    toMakeUp: (count: number) => string
+    bookMakeUp: string
+    forfeited: string
+    willMakeUp: string
+    cancelHint: string
+  }
   bookStudio: string
   confirmHint: string
   confirm: string
@@ -149,6 +162,22 @@ const TEXTS: Record<Locale, PageTexts> = {
     languages: { en: 'English', de: 'German' },
     assistant: 'an AI assistant on behalf of the customer (self-declared)',
     byOperator: 'you, on behalf of the customer',
+    series: {
+      title: (reference) => `Series ${reference}`,
+      intro: (total) =>
+        `Booked and billed together: one invoice for ${total}. Payment and invoice apply to the whole series.`,
+      thisOne: 'this appointment',
+      makeUpAppointment: 'make-up appointment',
+      toMakeUp: (count) =>
+        count === 1
+          ? '1 appointment is still to be made up for.'
+          : `${count} appointments are still to be made up for.`,
+      bookMakeUp: 'Book a make-up appointment',
+      forfeited: 'Cancelled too late: the appointment is forfeited.',
+      willMakeUp: 'Cancelled: the appointment is to be made up for, nothing is refunded.',
+      cancelHint:
+        'This appointment belongs to a series: nothing is refunded. After your cancellation it is to be made up for; you book the new time afterwards. Please cancel the studio booking yourself.',
+    },
     bookStudio: 'Book the studio',
     confirmHint:
       'Have you booked the studio? On confirming, the customer receives the confirmation with the address.',
@@ -230,6 +259,20 @@ const TEXTS: Record<Locale, PageTexts> = {
     languages: { en: 'Englisch', de: 'Deutsch' },
     assistant: 'einem KI-Assistenten im Auftrag des Kunden (eigene Angabe)',
     byOperator: 'dir, im Namen des Kunden',
+    series: {
+      title: (reference) => `Serie ${reference}`,
+      intro: (total) =>
+        `Zusammen gebucht und verrechnet: eine Rechnung über ${total}. Zahlung und Rechnung gelten für die ganze Serie.`,
+      thisOne: 'dieser Termin',
+      makeUpAppointment: 'Ersatztermin',
+      toMakeUp: (count) =>
+        count === 1 ? '1 Termin ist noch nachzuholen.' : `${count} Termine sind noch nachzuholen.`,
+      bookMakeUp: 'Ersatztermin buchen',
+      forfeited: 'Zu spät abgesagt: Der Termin verfällt.',
+      willMakeUp: 'Abgesagt: Der Termin ist nachzuholen, es wird nichts zurückerstattet.',
+      cancelHint:
+        'Dieser Termin gehört zu einer Serie: Es wird nichts zurückerstattet. Nach deiner Absage ist er nachzuholen; die neue Zeit buchst du danach. Bitte storniere die Studiobuchung selbst.',
+    },
     bookStudio: 'Studio buchen',
     confirmHint:
       'Hast du das Studio gebucht? Mit dem Bestätigen erhält der Kunde die Zusage mit Adresse.',
@@ -284,14 +327,61 @@ function managePage(
   const owed =
     request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
   const paymentState = context.paymentState
-  const awaitingPayment = owed && paymentState === 'open'
+  // A series is owed as a whole and never refunded; a cancelled appointment is made up for.
+  const series = context.series
+  const awaitingPayment = (owed || series !== null) && paymentState === 'open'
   const cancellable = request.status === 'confirmed' && request.startsAt > now
   const refundDue =
-    request.status === 'cancelled' && !request.cancellationFee && paymentState === 'paid'
+    series === null &&
+    request.status === 'cancelled' &&
+    !request.cancellationFee &&
+    paymentState === 'paid'
+  const toMakeUp = series ? appointmentsToMakeUp(series) : 0
+  const seriesSection = series
+    ? html`<h2>
+          ${t.series.title(
+            series.find((r) => r.id === request.seriesId)?.reference ?? request.reference,
+          )}
+        </h2>
+        <p>
+          ${t.series.intro(
+            formatMoney(
+              series
+                .filter((r) => !r.seriesReplacement)
+                .reduce((sum, r) => sum + r.amountRappen, 0),
+              request.currency,
+            ),
+          )}
+        </p>
+        <ul>
+          ${series.map((member) => {
+            const zone =
+              context.config.locations.find((l) => l.id === member.locationId)?.timezone ??
+              location.timezone
+            const when = formatAppointment(member.startsAt, member.endsAt, zone, locale)
+            const url = context.seriesManageUrls[member.id] ?? ''
+            const tags = [
+              t.status[member.status],
+              ...(member.seriesReplacement ? [t.series.makeUpAppointment] : []),
+            ].join(', ')
+            return member.id === request.id
+              ? html`<li><strong>${when}</strong> – ${tags} (${t.series.thisOne})</li>`
+              : html`<li><a href="${url.slice(url.indexOf('/a/'))}">${when}</a> – ${tags}</li>`
+          })}
+        </ul>
+        ${
+          toMakeUp > 0 && request.seriesId
+            ? html`<p class="notice">
+                ${t.series.toMakeUp(toMakeUp)}
+                <a href="${makeUpPath(request.seriesId)}">${t.series.bookMakeUp}</a>
+              </p>`
+            : ''
+        }`
+    : ''
   const base = context.manageUrl.slice(context.manageUrl.indexOf('/a/'))
   const cancelForm = html`<form method="post">
     <input type="hidden" name="action" value="cancel" />
-    <p>${t.cancelHint}</p>
+    <p>${series ? t.series.cancelHint : t.cancelHint}</p>
     <label for="cancel-message">${t.cancelMessage}</label>
     <textarea id="cancel-message" name="message" rows="3" maxlength="1000"></textarea>
     <button type="submit" class="secondary">${t.cancel}</button>
@@ -372,11 +462,17 @@ function managePage(
           : ''
       }
       ${
-        request.status === 'cancelled' && request.cancellationFee
-          ? html`<p class="notice">${t.feeDue}</p>`
-          : ''
+        request.status !== 'cancelled'
+          ? ''
+          : series
+            ? html`<p class="notice">
+                ${request.cancellationFee ? t.series.forfeited : t.series.willMakeUp}
+              </p>`
+            : request.cancellationFee
+              ? html`<p class="notice">${t.feeDue}</p>`
+              : ''
       }
-      ${refundDue ? html`<p class="notice error">${t.refundDue}</p>` : ''}
+      ${seriesSection} ${refundDue ? html`<p class="notice error">${t.refundDue}</p>` : ''}
       ${overdue ? html`<p class="notice error">${t.failed.expired}</p>` : ''}
       ${
         open && !overdue
@@ -594,11 +690,10 @@ export function actionsRoute(options: ActionsRouteOptions) {
         : failed
           ? html`<p class="notice error">${failed}</p>`
           : ''
-      const { request, config, offer, location } = context
       // What helps to match the payment (e.g. a reference) comes from the payment part.
       const paymentDetails = await options.payment.operatorDetails(
-        { config, request, offer, location, now: options.now() },
-        config.operatorLocale,
+        paymentOf(context, options.now()),
+        context.config.operatorLocale,
       )
       return respond(
         c,

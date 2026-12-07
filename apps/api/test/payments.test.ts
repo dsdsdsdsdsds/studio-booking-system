@@ -33,6 +33,8 @@ function setup(method: PaymentMethod = invoicing) {
       locale: 'de',
       status: 'confirmed',
       cancellationFee: false,
+      seriesId: null,
+      seriesReplacement: false,
       amountRappen: 14_000,
       currency: 'CHF',
       startsAt: wed(10),

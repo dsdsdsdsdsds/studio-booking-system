@@ -370,11 +370,7 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       - Für den Kunden gelten die normalen Regeln: Absage über seinen Link, kostenlos bis
         24 h vorher – bei einem kurzfristig gebuchten Termin also von Anfang an nicht mehr
         kostenlos. **Bestätigt von der Betreiberin (2026-12-07): so gewollt.**
-      - **Serien – von der Betreiberin gewünscht (2026-12-07), noch nicht gebaut:** Jeder
-        Termin einer Serie erzeugt heute eine eigene Zusage mit eigener Rechnung, und die
-        7-Tage-Absagefrist ist nicht abgebildet. Das Pflichtenheft sieht «bezahlt wird pro
-        Serie» vor. Vor dem Bau zu klären: wie eine Serie erfasst wird, eine Rechnung über
-        alles oder je Termin, was bei der Absage eines einzelnen Termins gilt.
+      - **Serien:** gebaut, siehe Frage 38.
     - **Annahmen beim Kalender-Feed:**
       - Nur bestätigte Termine (30 Tage zurück und alle künftigen), keine offenen Anfragen.
       - Inhalt: Name des Kunden, Angebot, Studio mit Adresse, Raum, Anfragenummer. Keine
@@ -386,6 +382,40 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
         Calendar: teils viele Stunden; Apple Kalender: einstellbar).
       - Der Feed darf nicht als «Blockiert»-Kalender eingetragen werden: Die Termine wären
         doppelt gezählt, und Einträge dort haben keinen Reisezeit-Puffer.
+
+38. **Serien (Entscheide der Betreiberin, 2026-12-07) – gebaut:** Mehrere Zeiten auf einmal
+    ankreuzen (keine Wiederholungsregel), **eine Rechnung über die ganze Serie, keine
+    Rückvergütung, bei Absage nur Terminverschiebung.**
+    - **Von der Betreiberin noch zu erledigen:** Diese Regel muss gleich in den **AGB** und auf
+      der **Webseite** stehen (keine Rückerstattung, Verschiebung bei Absage bis 7 Tage vorher,
+      danach Verfall).
+    - **Annahmen:**
+      - Absage durch den Kunden mindestens 7 Tage vorher (einstellbar): Termin ist nachzuholen.
+        Später: Termin **verfällt** (so im Pflichtenheft: «werden verrechnet, ausser …
+        mindestens 7 Tage vorher abgesagt»). Absage durch die Betreiberin: immer nachzuholen.
+        **Zu bestätigen:** Verfall bei später Absage – oder soll auch dann verschoben werden?
+      - Ab zwei Terminen ist es eine Serie; die Untergrenze «ab 6» aus dem Pflichtenheft wird
+        nicht erzwungen. Höchstens 30 Termine auf einmal. Alle Termine haben dasselbe Angebot;
+        Preis = Anzahl × Preis des Angebots (kein Serienrabatt – dafür ein eigenes Angebot
+        anlegen).
+      - Alles oder nichts: Kann ein Termin nicht gebucht werden, wird keiner gebucht.
+      - Den Ersatztermin bucht die Betreiberin (nach Absprache), der Kunde kann ihn nicht
+        selbst wählen. Er wird nicht nochmals verrechnet und kann seinerseits abgesagt werden
+        (gleiche Regeln). Eine Frist, bis wann nachgeholt sein muss, gibt es nicht.
+      - «Bezahlt» und die Rechnung mit Adresse gelten für die ganze Serie. Eine bezahlte Serie
+        bleibt bezahlt, auch wenn alle Termine abgesagt werden – eine Rückerstattung im
+        Einzelfall macht die Betreiberin von Hand, das System weist nicht darauf hin.
+      - Kassiert das Studio selbst, gibt es wie bisher keine Rechnung von hier.
+      - Aufbewahrung: Die Kontaktdaten bleiben an der ersten Anfrage der Serie, solange die
+        Zahlung offen ist; bei den übrigen Terminen werden sie wie üblich 60 Tage nach dem
+        jeweiligen Termin entfernt. Ein Ersatztermin lässt sich nur buchen, solange die erste
+        Anfrage ihre Kontaktdaten noch hat.
+    - **Hinweise beim direkten Buchen** (Wunsch der Betreiberin): Auf der Seite steht, dass die
+      Liste der freien Zeiten eine Hilfe ist und dass die Zusage auch hinausgeht, wenn der Raum
+      im Studio nicht gebucht wurde.
+    - **Lokale Entwicklung mit ddev** (die Webseite läuft dort): `.ddev/config.yaml` angelegt,
+      aber **nie gestartet**. `docker-compose.yml` bleibt, bis ddev bei der Betreiberin einmal
+      lief; danach entfernen.
 
 ## Annahmen bei Alternativen und Storno
 

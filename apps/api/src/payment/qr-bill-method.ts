@@ -3,6 +3,7 @@ import { localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import { formatAppointment, formatDate, formatMoney } from '../mail/format'
 import type { MailAttachment } from '../mail/mailer'
+import { billed } from './method'
 import type { MethodContext, PaymentInstructions, PaymentMethod } from './method'
 import { formatVatRate, includedVat, qrBillData, renderQrBill } from './qr-bill'
 import type { PayeeConfig, QrBillDocument } from './qr-bill'
@@ -95,10 +96,11 @@ export function qrBillDocument(
   context: MethodContext,
 ): { filename: string; document: QrBillDocument } | null {
   const { request, offer, location, now, claim } = context
+  const bill = billed(context)
   const billing = claim.billingAddress
   const data = qrBillData(
     payee,
-    request,
+    bill,
     billing && request.customerName
       ? {
           name: request.customerName.slice(0, 70),
@@ -112,33 +114,36 @@ export function qrBillDocument(
   if (!data) return null
   const locale = request.locale
   const t = TEXTS[locale]
-  const price = formatMoney(request.amountRappen, request.currency)
+  const price = formatMoney(bill.amountRappen, bill.currency)
   const billedAddress = billing
     ? [
         billing.street,
         `${billing.country === 'CH' ? '' : `${billing.country}-`}${billing.postalCode} ${billing.city}`,
       ]
     : []
+  const zone = (item: (typeof bill.items)[number]) =>
+    context.config.locations.find((l) => l.id === item.locationId)?.timezone ?? location.timezone
   const rows: [string, string][] = [
     [
       t.offer,
-      `${localized(offer.name, offer.nameI18n, locale)} (${request.durationMinutes} ${t.minutes})`,
+      `${bill.items.length > 1 ? `${bill.items.length} × ` : ''}${localized(offer.name, offer.nameI18n, locale)} (${request.durationMinutes} ${t.minutes})`,
     ],
-    [t.date, formatAppointment(request.startsAt, request.endsAt, location.timezone, locale)],
+    // One line per appointment; a series lists all it was booked with.
+    ...bill.items.map((item): [string, string] => [
+      t.date,
+      formatAppointment(item.startsAt, item.endsAt, zone(item), locale),
+    ]),
     [
       t.price,
       payee.vat
         ? t.priceWithVat(
             price,
             formatVatRate(payee.vat.rateBasisPoints),
-            formatMoney(
-              includedVat(request.amountRappen, payee.vat.rateBasisPoints),
-              request.currency,
-            ),
+            formatMoney(includedVat(bill.amountRappen, payee.vat.rateBasisPoints), bill.currency),
           )
         : price,
     ],
-    [t.reference, request.reference],
+    [t.reference, bill.reference],
     [t.invoiceDate, formatDate(now, location.timezone, locale)],
   ]
   if (request.customerName) {
@@ -146,7 +151,7 @@ export function qrBillDocument(
   }
   rows.push([t.terms, claim.status === 'paid' ? t.paid : t.dueNow])
   return {
-    filename: t.filename(request.reference),
+    filename: t.filename(bill.reference),
     document: {
       data,
       language: locale === 'de' ? 'DE' : 'EN',
@@ -192,23 +197,23 @@ export class QrBillPayment implements PaymentMethod {
   async instructions(context: MethodContext): Promise<PaymentInstructions | null> {
     const bill = await this.bill(context)
     if (!bill) return null
-    const { request } = context
+    const { amountRappen, currency } = billed(context)
     return {
-      text: TEXTS[request.locale].instructions(formatMoney(request.amountRappen, request.currency)),
+      text: TEXTS[context.request.locale].instructions(formatMoney(amountRappen, currency)),
       attachments: [bill],
     }
   }
 
   async operatorDetails(context: MethodContext, locale: Locale): Promise<[string, string][]> {
     const payee = await this.loadPayee(context.config.tenantId)
-    const data = qrBillData(payee, context.request)
+    const data = qrBillData(payee, billed(context))
     // The reference printed on the bill, to find the payment in the account statement.
     return data ? [[TEXTS[locale].paymentReference, formatReference(data.reference)]] : []
   }
 
   async canInvoice(context: MethodContext): Promise<boolean> {
     const payee = await this.loadPayee(context.config.tenantId)
-    return qrBillData(payee, context.request) !== null
+    return qrBillData(payee, billed(context)) !== null
   }
 
   invoice(context: MethodContext): Promise<MailAttachment | null> {

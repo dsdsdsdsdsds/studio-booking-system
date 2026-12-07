@@ -58,6 +58,8 @@ function toRecord(row: typeof requests.$inferSelect): RequestRecord {
     currency: row.currency,
     cancelledBy: row.cancelledBy,
     cancellationFee: row.cancellationFee,
+    seriesId: row.seriesId,
+    seriesReplacement: row.seriesReplacement,
     createdAt: row.createdAt.getTime(),
   }
 }
@@ -163,6 +165,8 @@ export class DrizzleRequestsRepository implements RequestsRepository {
             expiresAt: request.expiresAt === null ? null : new Date(request.expiresAt),
             amountRappen: request.amountRappen,
             currency: request.currency,
+            seriesId: request.seriesId,
+            seriesReplacement: request.seriesReplacement,
             createdAt,
             updatedAt: createdAt,
           })
@@ -218,6 +222,40 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           gt(requests.endsAt, new Date(from)),
         ),
       )
+      .orderBy(asc(requests.startsAt), asc(requests.id))
+    return rows.map(toRecord)
+  }
+
+  async formSeries(tenantId: string, leadId: string, ids: readonly string[]): Promise<void> {
+    const valid = ids.filter((id) => UUID.test(id))
+    if (!UUID.test(leadId) || valid.length === 0) return
+    await this.db
+      .update(requests)
+      .set({ seriesId: leadId })
+      .where(and(eq(requests.tenantId, tenantId), inArray(requests.id, valid)))
+  }
+
+  async seriesWithCancellations(tenantId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectDistinct({ seriesId: requests.seriesId })
+      .from(requests)
+      .where(
+        and(
+          eq(requests.tenantId, tenantId),
+          isNotNull(requests.seriesId),
+          eq(requests.status, 'cancelled'),
+          eq(requests.cancellationFee, false),
+        ),
+      )
+    return rows.flatMap((row) => (row.seriesId ? [row.seriesId] : []))
+  }
+
+  async listSeries(tenantId: string, seriesId: string): Promise<RequestRecord[]> {
+    if (!UUID.test(seriesId)) return []
+    const rows = await this.db
+      .select()
+      .from(requests)
+      .where(and(eq(requests.tenantId, tenantId), eq(requests.seriesId, seriesId)))
       .orderBy(asc(requests.startsAt), asc(requests.id))
     return rows.map(toRecord)
   }

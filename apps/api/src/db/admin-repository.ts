@@ -52,6 +52,7 @@ export class DrizzleAdminRepository implements AdminRepository {
       requestExpiryHours: row.requestExpiryHours,
       expiryReminderHours: row.expiryReminderHours,
       freeCancellationHours: row.freeCancellationHours,
+      seriesCancellationDays: row.seriesCancellationDays,
       calendarFeedId: row.calendarFeedId,
     }
   }

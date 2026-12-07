@@ -57,6 +57,7 @@ export function tenantConfig(): TenantConfig {
     requestExpiryHours: 24,
     retentionDays: 60,
     freeCancellationHours: 24,
+    seriesCancellationDays: 7,
     expiryReminderHours: 4,
     // The existing tests read German texts; English (the default) is covered separately.
     operatorLocale: 'de',

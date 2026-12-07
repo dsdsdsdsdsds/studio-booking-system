@@ -1,4 +1,4 @@
-> Quelle: Claude Doc «Pflichtenheft Buchungssystem Studio-Termine» (https://claude.ai/code/artifact/97b94ae3-da1d-4866-905f-ba49fbc919d3), Stand 2026-12-07 (Revision 163); das Doc ist massgeblich.
+> Quelle: Claude Doc «Pflichtenheft Buchungssystem Studio-Termine» (https://claude.ai/code/artifact/97b94ae3-da1d-4866-905f-ba49fbc919d3), Stand 2026-12-07 (Revision 168); das Doc ist massgeblich.
 > Markdown-Export: Das eingebettete Statusmodell-Diagramm in Abschnitt 6 fehlt im Export (nur Platzhalter).
 
 # Pflichtenheft Buchungssystem Studio-Termine
@@ -105,7 +105,7 @@ Jede Anfrage durchläuft ein festes Statusmodell; der Kunde erhält eine Zusage 
 - **Ablauffrist:** Unbearbeitete Anfragen verfallen nach 24 h automatisch; 4 h vorher erhalte ich eine Erinnerung.
 - **Alternative:** Ist das Studio nicht mehr frei, schlage ich 1–3 andere Slots vor; der Kunde nimmt per Link an. Ohne Antwort innert 24 h verfällt der Vorschlag. Die Annahme bestätigt den Termin nicht automatisch: Die Anfrage ist für die neue Zeit wieder offen, ich buche das Studio und bestätige. Solange der Kunde nicht geantwortet hat, kann ich Vorschläge ersetzen oder zurückziehen.
 - **Storno:** Eine bestätigte Buchung kann storniert werden; die Studiobuchung muss ich manuell stornieren (siehe Abschnitt 11).
-- **Geplante Stunden:** Eine Serie ab 6 Stunden à 60 Min. vereinbare ich nach dem Assessment direkt mit dem Kunden, nicht über das Formular. Ich buche die Studios manuell. Jeden Termin erfasse ich danach im System selbst im Namen des Kunden; er ist damit bestätigt, sperrt die Zeit, und der Kunde kann ihn über seinen Link absagen. Bezahlt wird pro Serie per QR-Rechnung oder TWINT.
+- **Geplante Stunden:** Eine Serie ab 6 Stunden à 60 Min. vereinbare ich nach dem Assessment direkt mit dem Kunden, nicht über das Formular. Ich buche die Studios manuell. Die Termine erfasse ich danach im System gemeinsam als Serie im Namen des Kunden: eine Zusage mit allen Terminen und eine Rechnung über die ganze Serie; jeder Termin sperrt seine Zeit und hat einen eigenen Link zum Absagen. Bezahlt wird pro Serie per QR-Rechnung oder TWINT.
 
 **Rückzug durch den Kunden:** Der Kunde kann eine offene Anfrage über den Link in seiner Eingangsbestätigung selbst zurückziehen.
 
@@ -204,11 +204,11 @@ Jedes Studio erhält das Attribut *Zahlungsweg* (Standard: direkt an mich):
 
 ### 11.3 Stornierung
 
-- **Storno durch Kunden:** kostenlos bis 24 h vor Termin für die erste Stunde (Assessment) und Einzelstunden, danach wird der volle Betrag fällig. Geplante Stunden (Serie ab 6 vorausgeplanten Stunden à 60 Min., ab Beginn angeboten) sind beidseitig verbindlich und werden verrechnet, ausser sie werden mindestens 7 Tage vorher abgesagt, etwa wegen Ferien oder eines Wettkampfs.
+- **Storno durch Kunden:** kostenlos bis 24 h vor Termin für die erste Stunde (Assessment) und Einzelstunden, danach wird der volle Betrag fällig. Geplante Stunden (Serie ab 6 vorausgeplanten Stunden à 60 Min., ab Beginn angeboten) sind beidseitig verbindlich: Die Serie wird als Ganzes verrechnet und nicht zurückerstattet. Ein Termin, der mindestens 7 Tage vorher abgesagt wird (etwa wegen Ferien oder eines Wettkampfs), wird zu einer anderen Zeit nachgeholt; bei späterer Absage verfällt er.
 - **Storno durch mich:** jederzeit möglich, mit Angebot eines Ersatztermins; bereits bezahlte Beträge werden zurückerstattet (Banküberweisung bzw. über den Zahlungsanbieter).
 - **Studiokosten:** Meine Stornofrist beim Kunden muss mindestens so lang sein wie die Stornofrist des Studios mir gegenüber; für Einzelstunden also höchstens 24 h.
 
-Im System gilt vorerst für alle Termine die Frist von 24 h; die 7-Tage-Regel für geplante Stunden ist nicht abgebildet. Geld fliesst nie automatisch: Geschuldete Beträge und fällige Rückerstattungen zeigt das System nur an.
+Im System gilt für einzelne Termine die Frist von 24 h und für Termine einer Serie die Frist von 7 Tagen (beides einstellbar). Sage ich selbst einen Termin einer Serie ab, wird er immer nachgeholt. Geld fliesst nie automatisch: Geschuldete Beträge und fällige Rückerstattungen zeigt das System nur an.
 
 Die genauen Fristen je Studio sind noch offen (Abschnitt 15).
 
@@ -303,7 +303,7 @@ Diese Entscheide vom 7. Dezember 2026 weichen vom ursprünglichen Pflichtenheft 
 | KI-Assistenten | Dürfen im Auftrag eines Kunden anfragen; die Anfrage ist als solche gekennzeichnet. Der Spamschutz wird nirgends öffentlich beschrieben | 7, 9 |
 | Rückzug | Der Kunde kann eine offene Anfrage selbst zurückziehen | 6 |
 | Alternative | Die Annahme bestätigt nicht automatisch; ich kann Vorschläge ersetzen oder zurückziehen | 6 |
-| Geplante Stunden | Die Stornofrist von 7 Tagen ist nicht abgebildet; es gilt überall 24 h. Serientermine erfasse ich einzeln selbst im Namen des Kunden | 11.3 |
+| Geplante Stunden | Eine Rechnung über die ganze Serie, keine Rückerstattung. Absage bis 7 Tage vorher: Der Termin wird nachgeholt, danach verfällt er. Muss in den AGB und auf der Webseite gleich stehen. Serientermine erfasse ich gemeinsam als Serie im Namen des Kunden (eine Zusage mit allen Terminen) | 11.3 |
 | Aufbewahrung | 60 Tage nach dem Termin; von vergangenen Terminen bleibt nur der Name, bei offener Zahlung erst nach dem Bezahlen; abgelehnte, verfallene und stornierte Anfragen werden anonymisiert | 12 |
 | Rechnung | QR-Rechnung mit MWST, Preise inklusive, sofort fällig (steht in den AGB); Rechnung mit Adresse nur auf Wunsch des Kunden nach der Zusage | 11.2 |
 | Bezahlung und Buchung | Getrennte Teile mit eigener Schnittstelle und eigenen Daten | 11 |

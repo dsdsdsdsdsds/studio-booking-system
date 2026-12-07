@@ -192,6 +192,28 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
       .map((r) => ({ ...r }))
   }
 
+  async formSeries(tenantId: string, leadId: string, ids: readonly string[]): Promise<void> {
+    for (const request of this.requests) {
+      if (request.tenantId === tenantId && ids.includes(request.id)) request.seriesId = leadId
+    }
+  }
+
+  async seriesWithCancellations(tenantId: string): Promise<string[]> {
+    const ids = this.requests.flatMap((r) =>
+      r.tenantId === tenantId && r.seriesId && r.status === 'cancelled' && !r.cancellationFee
+        ? [r.seriesId]
+        : [],
+    )
+    return [...new Set(ids)]
+  }
+
+  async listSeries(tenantId: string, seriesId: string): Promise<RequestRecord[]> {
+    return this.requests
+      .filter((r) => r.tenantId === tenantId && r.seriesId === seriesId)
+      .sort((a, b) => a.startsAt - b.startsAt)
+      .map((r) => ({ ...r }))
+  }
+
   async findRequest(tenantId: string, id: string): Promise<RequestRecord | null> {
     const found = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
     return found ? { ...found } : null

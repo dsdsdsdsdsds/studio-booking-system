@@ -87,6 +87,7 @@ export type RuleSettings = Pick<
   | 'requestExpiryHours'
   | 'expiryReminderHours'
   | 'freeCancellationHours'
+  | 'seriesCancellationDays'
 >
 
 export function parseRules(values: FormValues): FormResult<RuleSettings> {
@@ -109,6 +110,7 @@ export function parseRules(values: FormValues): FormResult<RuleSettings> {
     requestExpiryHours,
     expiryReminderHours,
     freeCancellationHours: number(values, 'freeCancellationHours', errors, { min: 0, max: 336 }),
+    seriesCancellationDays: number(values, 'seriesCancellationDays', errors, { min: 0, max: 60 }),
   })
 }
 
@@ -202,6 +204,7 @@ export function settingsToForm(settings: AdminSettings): FormValues {
     requestExpiryHours: String(settings.requestExpiryHours),
     expiryReminderHours: String(settings.expiryReminderHours),
     freeCancellationHours: String(settings.freeCancellationHours),
+    seriesCancellationDays: String(settings.seriesCancellationDays),
   }
 }
 

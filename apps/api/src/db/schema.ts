@@ -55,6 +55,7 @@ export const mailKind = pgEnum('mail_kind', [
   'request_cancelled_operator',
   'invoice_customer',
   'request_expiring_operator',
+  'series_confirmed_customer',
 ])
 /** A claim of the payment part: the customer owes the operator, or has paid. */
 export const paymentState = pgEnum('payment_state', ['open', 'paid'])
@@ -106,6 +107,8 @@ export const settings = pgTable('settings', {
   expiryReminderHours: integer('expiry_reminder_hours').notNull().default(4),
   /** A customer may cancel a confirmed appointment free of charge until this many hours before it. */
   freeCancellationHours: integer('free_cancellation_hours').notNull().default(24),
+  /** An appointment of a series is made up for if cancelled at least this many days before it. */
+  seriesCancellationDays: integer('series_cancellation_days').notNull().default(7),
   /** Language of the operator's notifications and pages. */
   operatorLocale: locale('operator_locale').notNull().default('en'),
   /** Links shown in the form next to the consent (K6); `null` = no link. */
@@ -283,12 +286,20 @@ export const requests = pgTable(
     cancelledBy: cancelledBy('cancelled_by'),
     /** The customer cancelled too late: the full amount stays due (Pflichtenheft, 11.3). */
     cancellationFee: boolean('cancellation_fee').notNull().default(false),
+    /**
+     * Appointments booked and billed together (a series) share this value: the id of the
+     * series' first request, which also carries the claim of the payment part.
+     */
+    seriesId: uuid('series_id'),
+    /** Booked later to make up for a cancelled appointment of the series; not billed again. */
+    seriesReplacement: boolean('series_replacement').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('requests_tenant_reference_key').on(t.tenantId, t.reference),
     index('requests_tenant_status_starts_idx').on(t.tenantId, t.status, t.startsAt),
+    index('requests_tenant_series_idx').on(t.tenantId, t.seriesId),
   ],
 )
 

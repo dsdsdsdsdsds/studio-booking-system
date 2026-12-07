@@ -3,7 +3,8 @@ import type { Locale } from '../i18n/locale'
 import type { MailKind, ProposalRecord, RequestRecord } from '../requests/repository'
 import type { LocationConfig, OfferConfig, StudioConfig, TenantConfig } from '../slots/repository'
 import { formatAppointment, formatDeadline, formatMoney } from './format'
-import { buildCalendarEntry, buildCalendarFeed } from './ics'
+import { buildCalendarEntries, buildCalendarEntry, buildCalendarFeed } from './ics'
+import type { CalendarEntry } from './ics'
 import type { MailAttachment, MailMessage } from './mailer'
 import type { PaymentInstructions } from '../payment/method'
 import type { PaymentState } from '../payment/payments'
@@ -25,6 +26,12 @@ export interface MailContext {
   offer: OfferConfig
   /** Intended studio; `null` if it no longer exists. */
   studio: StudioConfig | null
+  /** All requests of the series the request belongs to; `null` for a single request. */
+  series: RequestRecord[] | null
+  /** The customer's link for every request of the series, by request id. */
+  seriesUrls: Record<string, string>
+  /** The operator's link for every request of the series, by request id. */
+  seriesManageUrls: Record<string, string>
   /** Note of the last status change (a message written by the operator or the customer). */
   note: string | null
   /** Status before the last change (tells a cancelled appointment from a withdrawn request). */
@@ -115,6 +122,19 @@ interface Texts {
     choose: (deadline: string, url: string) => string
     afterwards: string
   }
+  series: {
+    subject: (count: number, offer: string) => string
+    intro: (count: number) => string
+    changeLink: (url: string) => string
+    total: string
+    calendarEntries: string
+    cancellation: (days: number) => string
+    alreadyBilled: (reference: string) => string
+    makeUp: string
+    forfeited: (days: number) => string
+    operatorMakeUp: string
+    operatorForfeited: (days: number) => string
+  }
   cancelled: {
     subject: (offer: string, when: string) => string
     withdrawnSubject: (reference: string) => string
@@ -183,6 +203,7 @@ const TEXTS: Record<Locale, Texts> = {
         request_cancelled_operator: 'cancellation notice to you',
         invoice_customer: 'invoice with address to the customer',
         request_expiring_operator: 'reminder before expiry to you',
+        series_confirmed_customer: 'confirmation of a series to the customer',
       },
     },
     feed: {
@@ -229,6 +250,25 @@ const TEXTS: Record<Locale, Texts> = {
         `Cancellation: free of charge up to ${hours} hours before the appointment; after that the full amount is due.`,
       howToCancel: (url) => `To cancel, use this link: ${url}`,
       calendarDescription: (reference) => `Request number ${reference}`,
+    },
+    series: {
+      subject: (count, offer) => `Confirmed: ${count} appointments ${offer}`,
+      intro: (count) => `Your ${count} appointments are confirmed. I look forward to seeing you.`,
+      changeLink: (url) => `Cancel or have it moved: ${url}`,
+      total: 'Total',
+      calendarEntries: 'You will find the appointments attached as calendar entries (.ics).',
+      cancellation: (days) =>
+        `Cancellation: the series is binding and is not refunded. If you cancel an appointment at least ${days} days before it, we will find another time for it; after that it is forfeited.`,
+      alreadyBilled: (reference) =>
+        `This appointment belongs to your series ${reference} and is covered by its invoice.`,
+      makeUp:
+        'The appointment is not lost: we will find another time for it. I will get in touch with you.',
+      forfeited: (days) =>
+        `As the cancellation came less than ${days} days before the appointment, it is forfeited and cannot be made up for.`,
+      operatorMakeUp:
+        'Cancelled in time: the appointment is to be made up for. Book the new time from the page of the request.',
+      operatorForfeited: (days) =>
+        `Cancelled less than ${days} days before: the appointment is forfeited.`,
     },
     invoice: {
       subject: (reference) => `Your invoice for request ${reference}`,
@@ -326,6 +366,7 @@ const TEXTS: Record<Locale, Texts> = {
         request_cancelled_operator: 'Stornomeldung an dich',
         invoice_customer: 'Rechnung mit Adresse an den Kunden',
         request_expiring_operator: 'Erinnerung vor Ablauf an dich',
+        series_confirmed_customer: 'Zusage einer Serie an den Kunden',
       },
     },
     feed: {
@@ -372,6 +413,24 @@ const TEXTS: Record<Locale, Texts> = {
         `Absage: kostenlos bis ${hours} Stunden vor dem Termin, danach wird der volle Betrag fällig.`,
       howToCancel: (url) => `Absagen kannst du über diesen Link: ${url}`,
       calendarDescription: (reference) => `Anfragenummer ${reference}`,
+    },
+    series: {
+      subject: (count, offer) => `Zusage: ${count} Termine ${offer}`,
+      intro: (count) => `Deine ${count} Termine sind bestätigt. Ich freue mich auf dich.`,
+      changeLink: (url) => `Absagen oder verschieben lassen: ${url}`,
+      total: 'Total',
+      calendarEntries: 'Die Termine findest du im Anhang als Kalendereinträge (.ics).',
+      cancellation: (days) =>
+        `Absage: Die Serie ist verbindlich und wird nicht zurückerstattet. Sagst du einen Termin mindestens ${days} Tage vorher ab, holen wir ihn zu einer anderen Zeit nach; danach verfällt er.`,
+      alreadyBilled: (reference) =>
+        `Dieser Termin gehört zu deiner Serie ${reference} und ist mit deren Rechnung abgegolten.`,
+      makeUp:
+        'Der Termin geht nicht verloren: Wir holen ihn zu einer anderen Zeit nach. Ich melde mich bei dir.',
+      forfeited: (days) =>
+        `Da die Absage weniger als ${days} Tage vor dem Termin kam, verfällt er und kann nicht nachgeholt werden.`,
+      operatorMakeUp:
+        'Rechtzeitig abgesagt: Der Termin ist nachzuholen. Buche die neue Zeit über die Seite der Anfrage.',
+      operatorForfeited: (days) => `Weniger als ${days} Tage vorher abgesagt: Der Termin verfällt.`,
     },
     invoice: {
       subject: (reference) => `Deine Rechnung zur Anfrage ${reference}`,
@@ -595,6 +654,82 @@ function operatorNotice(
   }
 }
 
+/** The first request of the series the request belongs to; `null` for a single request. */
+function seriesLead(context: MailContext): RequestRecord | null {
+  const { request, series } = context
+  if (request.seriesId === null) return null
+  return series?.find((r) => r.id === request.seriesId) ?? request
+}
+
+/** One confirmation for all appointments a series was booked with, with one invoice. */
+function seriesConfirmed(context: MailContext): MailMessage | null {
+  const { request, offer, config } = context
+  const locale = request.locale
+  const t = TEXTS[locale]
+  const offerName = localized(offer.name, offer.nameI18n, locale)
+  const members = (context.series ?? [request]).filter(
+    (r) => !r.seriesReplacement && r.status === 'confirmed',
+  )
+  const host = new URL(context.settings.publicApiUrl).hostname
+  const placed = members.map((member) => {
+    const location = config.locations.find((l) => l.id === member.locationId)
+    const studio = location?.studios.find((s) => s.id === member.studioId)
+    return {
+      member,
+      timezone: location?.timezone ?? config.timezone,
+      place: studio
+        ? studio.name + (studio.address ? `, ${studio.address}` : '')
+        : (location?.name ?? ''),
+      hasAddress: Boolean(studio?.address),
+    }
+  })
+  const entries = placed.map(({ member, place, hasAddress }): CalendarEntry => ({
+    uid: `${member.reference}@${host}`,
+    start: member.startsAt,
+    end: member.endsAt,
+    summary: `${offerName} – ${config.tenantName}`,
+    location: hasAddress ? place : null,
+    description: t.confirmed.calendarDescription(member.reference),
+    createdAt: member.createdAt,
+  }))
+  const total = members.reduce((sum, member) => sum + member.amountRappen, 0)
+  return toCustomer(
+    context,
+    t.series.subject(members.length, offerName),
+    lines(
+      t.greeting(request.customerName),
+      '',
+      t.series.intro(members.length),
+      '',
+      ...placed.flatMap(({ member, timezone, place }) => [
+        `- ${formatAppointment(member.startsAt, member.endsAt, timezone, locale)}, ${place}`,
+        `  ${t.series.changeLink(context.seriesUrls[member.id] ?? context.customerUrl)}`,
+      ]),
+      '',
+      table([
+        [t.labels.offer, `${offerName} (${request.durationMinutes} ${t.minutes})`],
+        [t.series.total, formatMoney(total, request.currency)],
+        [t.labels.reference, request.reference],
+      ]),
+      placed.every((p) => p.hasAddress) ? null : lines('', t.confirmed.addressSeparately),
+      '',
+      t.series.calendarEntries,
+      context.payment?.text ?? t.confirmed.paymentSeparately,
+      '',
+      t.series.cancellation(config.seriesCancellationDays),
+      signOff(context, locale),
+    ),
+    [
+      {
+        filename: 'termine.ics',
+        content: buildCalendarEntries(entries),
+        contentType: 'text/calendar; charset=utf-8',
+      },
+      ...(context.payment?.attachments ?? []),
+    ],
+  )
+}
+
 function confirmed(context: MailContext): MailMessage | null {
   const { request, location, studio, offer, config } = context
   const locale = request.locale
@@ -602,6 +737,8 @@ function confirmed(context: MailContext): MailMessage | null {
   const address = studio?.address ?? null
   const place = studio ? studio.name + (address ? `, ${address}` : '') : location.name
   const offerName = localized(offer.name, offer.nameI18n, locale)
+  // An appointment booked into a series later: billed with the series, cancelled by its rules.
+  const lead = seriesLead(context)
   const entry = buildCalendarEntry({
     uid: `${request.reference}@${new URL(context.settings.publicApiUrl).hostname}`,
     start: request.startsAt,
@@ -626,9 +763,13 @@ function confirmed(context: MailContext): MailMessage | null {
       address ? null : lines('', t.confirmed.addressSeparately),
       '',
       t.confirmed.calendarEntry,
-      context.payment?.text ?? t.confirmed.paymentSeparately,
+      lead
+        ? t.series.alreadyBilled(lead.reference)
+        : (context.payment?.text ?? t.confirmed.paymentSeparately),
       '',
-      t.confirmed.cancellation(config.freeCancellationHours),
+      lead
+        ? t.series.cancellation(config.seriesCancellationDays)
+        : t.confirmed.cancellation(config.freeCancellationHours),
       t.confirmed.howToCancel(context.customerUrl),
       signOff(context, locale),
     ),
@@ -771,11 +912,15 @@ function cancelledForCustomer(context: MailContext): MailMessage | null {
       appointment ? '' : null,
       !appointment
         ? null
-        : request.cancellationFee
-          ? t.cancelled.feeDue(config.freeCancellationHours, amount)
-          : context.paymentState === 'paid'
-            ? t.cancelled.refund
-            : t.cancelled.noCosts,
+        : request.seriesId !== null
+          ? request.cancellationFee
+            ? t.series.forfeited(config.seriesCancellationDays)
+            : t.series.makeUp
+          : request.cancellationFee
+            ? t.cancelled.feeDue(config.freeCancellationHours, amount)
+            : context.paymentState === 'paid'
+              ? t.cancelled.refund
+              : t.cancelled.noCosts,
       newRequestHint(context, locale),
       signOff(context, locale),
     ),
@@ -811,10 +956,17 @@ function cancelledForOperator(context: MailContext): MailMessage {
       appointment ? t.operator.cancelStudio : null,
       !appointment
         ? null
-        : request.cancellationFee
-          ? t.operator.cancelledLate(amount)
-          : t.operator.cancelledInTime,
-      appointment && !request.cancellationFee && context.paymentState === 'paid'
+        : request.seriesId !== null
+          ? request.cancellationFee
+            ? t.series.operatorForfeited(config.seriesCancellationDays)
+            : t.series.operatorMakeUp
+          : request.cancellationFee
+            ? t.operator.cancelledLate(amount)
+            : t.operator.cancelledInTime,
+      appointment &&
+        request.seriesId === null &&
+        !request.cancellationFee &&
+        context.paymentState === 'paid'
         ? t.operator.refundDue(amount)
         : null,
       '',
@@ -832,6 +984,8 @@ export function renderMail(kind: MailKind, context: MailContext): MailMessage | 
       return operatorNotice(context)
     case 'request_confirmed_customer':
       return confirmed(context)
+    case 'series_confirmed_customer':
+      return seriesConfirmed(context)
     case 'request_declined_customer':
       return declined(context)
     case 'request_expired_customer':

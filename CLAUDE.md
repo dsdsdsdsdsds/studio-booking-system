@@ -158,6 +158,15 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     Angaben des Kunden; sofort `confirmed`, nur die Zusage geht hinaus, `submitted_by =
 operator`. Wie beim Bestätigen werden beim Speichern die Kalender **nicht** erneut gelesen
     (sie hat den Raum dann schon im Studio gebucht), nur eigene Termine samt Reisezeit.
+    Mehrere angekreuzte Zeiten bilden eine **Serie** (`requests/series.ts`): jede Zeit ist eine
+    eigene Anfrage (`confirmed`), alle tragen `series_id` = ID der ersten; eine Zusage
+    (`series_confirmed_customer`) und **eine Forderung** (unter der ersten Anfrage) über das
+    Total, alles oder nichts. Eine Serie wird nie zurückerstattet: rechtzeitig
+    (`settings.series_cancellation_days`, Standard 7) oder von der Betreiberin abgesagt ⇒
+    nachzuholen (`appointmentsToMakeUp`), zu spät ⇒ verfällt (`cancellation_fee`). Ersatztermin:
+    `bookMakeUp` (`series_replacement = true`, nicht nochmals verrechnet), Einstieg
+    `/admin/book?series=…` aus Übersicht («Nachzuholen») und Seite der Anfrage. Der Bezahlteil
+    erfährt die Serie über `PaymentContext.series` und rechnet mit `billed()` (`payment/method.ts`).
     `GET /feed/:token.ics` (`feed.ts`, nur mit `admin`): bestätigte Termine (30 Tage zurück und
     künftige) als abonnierbarer Kalender, ohne E-Mail/Telefon; der Link (`k1.…`, läuft nicht ab)
     gilt nur, solange er den in den Einstellungen gespeicherten Feed-Namen trägt.
@@ -205,7 +214,8 @@ Postgres mit Drizzle. **Jede Tabelle hat `tenant_id`**, jede Abfrage filtert dan
 Mandant, `TENANT_SLUG`). Tabellen: `tenants`, `settings` (Verfügbarkeitsregeln, eine Zeile je
 Mandant), `locations`, `studios` (Öffnungszeiten als JSON), `rooms`, `offers`,
 `calendar_sources` (Rolle `room` / `own_availability` / `own_blocked`, Typ `google` / `ical`,
-Semantik `busy` / `free`), `requests` (mit vereinbartem Preis, ohne Zahlungsstatus), `request_proposals`
+Semantik `busy` / `free`), `requests` (mit vereinbartem Preis, ohne Zahlungsstatus; Serien über
+`series_id`), `request_proposals`
 (vorgeschlagene Alternativen), `request_events` (Statusprotokoll), `mail_outbox` (zu versendende E-Mails, ohne Personendaten), `payments` (Forderungen des
 Bezahlteils: offen/bezahlt, Rechnungsadresse) und `payment_settings` (Empfänger, MWST, selbst
 kassierende Studios) – beide gehören nicht zum Buchungsteil.
@@ -357,9 +367,17 @@ Kalender.
   Gegen die bestehende lokale DB und eine leere DB angewendet; im mobilen Browser gegen lokales
   Postgres durchgespielt (Zeit wählen, Fehlermeldung, buchen, Zusage verschickt, Feed erstellen,
   abrufen, erneuern, ausschalten). **Feed nie in einer echten Kalender-App abonniert.**
+- Serien gebaut (Details oben; Migration `0021_salty_tusk.sql`: `requests.series_id`,
+  `series_replacement`, `settings.series_cancellation_days`, E-Mail `series_confirmed_customer`).
+  Gegen die bestehende lokale DB und eine leere DB angewendet; im mobilen Browser gegen lokales
+  Postgres durchgespielt (drei Wochen ankreuzen, buchen, Zusage und Rechnung über das Total,
+  absagen, «Nachzuholen», Ersatztermin). Rechnung mit 12 und 30 Terminen als PDF angesehen
+  (30 Termine: Zahlteil auf Seite 2). Die Hinweise beim direkten Buchen stehen auf der Seite.
+- `.ddev/config.yaml` für die lokale Entwicklung mit ddev angelegt – **nie gestartet** (hier kein
+  Docker); `docker-compose.yml` bleibt, bis ddev einmal erfolgreich lief.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 427, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 437, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -375,5 +393,5 @@ Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs,
 README «Kalender anbinden»), Kalenderquellen in `/admin` erfassen, Test mit echtem
 Mail-Anbieter, Zahlungsempfänger erfassen und QR-Rechnung mit einer Banking-App scannen, Widget
 in die Nuxt-Webseite einbauen, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu:
-13–37). Das Pflichtenheft ist auf dem Stand der Entscheide vom 2026-12-07 (Doc-Revision 163,
+13–38). Das Pflichtenheft ist auf dem Stand der Entscheide vom 2026-12-07 (Doc-Revision 168,
 Abschnitt 16 listet sie); neue Entscheide dort **und** im Export `docs/pflichtenheft.md` nachführen.

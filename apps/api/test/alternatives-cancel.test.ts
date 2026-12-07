@@ -313,6 +313,7 @@ describe('cancelRequest', () => {
       possible: true,
       free: true,
       freeUntil: wed(10) - 24 * HOUR,
+      series: false,
     })
     clock.now = wed(10) - 24 * HOUR
     const request = await cancel(deps, 'customer', 'Bin krank.')

@@ -18,6 +18,31 @@ Lean Start mit manueller Bestätigung; Studio-Kalender werden nur gelesen.
 
 ## Lokal starten
 
+Zwei Wege: mit **ddev** (wie die Webseite; empfohlen, sobald einmal erfolgreich gestartet) oder
+direkt mit Node und `docker compose`.
+
+### Mit ddev (z. B. auf OrbStack)
+
+**Noch nie gestartet** – die Konfiguration `.ddev/config.yaml` ist ohne Docker entstanden. Den
+ersten Start bitte ausprobieren und Abweichungen melden; bis dahin bleibt `docker-compose.yml`
+als zweiter Weg im Repo.
+
+```sh
+ddev start                           # Postgres 16, Mailpit, API (startet `pnpm dev`)
+ddev pnpm db:migrate
+ddev pnpm db:seed
+ddev launch                          # https://studio-booking.ddev.site
+ddev launch -m                       # Test-Posteingang (Mailpit): alle E-Mails landen dort
+ddev logs -f                         # Ausgabe der API
+```
+
+Datenbank, Mailpit und alle nötigen Umgebungsvariablen sind in `.ddev/config.yaml` gesetzt
+(Platzhalter-Kalender, kein echter Versand). Eine `apps/api/.env` braucht es dafür nicht.
+Einstellungen: `https://studio-booking.ddev.site/admin`, der Anmelde-Link kommt im
+Test-Posteingang an.
+
+### Direkt mit Node und Docker
+
 Voraussetzungen: Node 22, pnpm 10, Docker (für Postgres).
 
 ```sh
@@ -237,6 +262,15 @@ nur die Zusage (Kalendereintrag, Zahlungsinformationen, Link zum Absagen). Reihe
 Bestätigen: zuerst den Raum im System des Studios buchen, dann speichern – die Kalender werden
 beim Speichern nicht nochmals gelesen, geprüft werden nur die eigenen bestätigten Termine samt
 Reisezeit.
+
+**Serien:** Werden mehrere Zeiten angekreuzt (auch über mehrere Wochen, die Auswahl bleibt beim
+Blättern erhalten), bilden sie eine Serie: eine Zusage mit allen Terminen und Kalendereinträgen,
+**eine Rechnung über das Total**. Kann einer der Termine nicht gebucht werden, wird keiner
+gebucht. Eine Serie wird nicht zurückerstattet. Sagt der Kunde einen Termin mindestens 7 Tage
+vorher ab (einstellbar unter «Regeln»), ist er nachzuholen; bei späterer Absage verfällt er.
+Sagt die Betreiberin ab, ist er immer nachzuholen. Die Übersicht zeigt unter «Nachzuholen», wo
+noch ein Ersatztermin fehlt; «Ersatztermin buchen» bucht ihn in die Serie – ohne neue Rechnung,
+der Kunde erhält dafür eine Zusage. «Bezahlt» gilt für die ganze Serie.
 
 **Termine im eigenen Kalender** (unten in der Übersicht der Anfragen): «Adresse erstellen»
 erzeugt eine Adresse (`/feed/….ics`), die sich in jeder Kalender-App abonnieren lässt. Sie

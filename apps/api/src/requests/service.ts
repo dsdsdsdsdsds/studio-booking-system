@@ -9,11 +9,13 @@ import { SlotsQueryError, formatLocal, searchSlots } from '../slots/service'
 import type { SlotsServiceDeps } from '../slots/service'
 import type {
   ConflictGuard,
+  MailKind,
   ProposalRecord,
   RequestRecord,
   RequestsRepository,
   RetentionResult,
 } from './repository'
+import { appointmentsToMakeUp, loadSeries, toPaymentContext } from './series'
 
 export interface RequestsServiceDeps extends SlotsServiceDeps {
   requests: RequestsRepository
@@ -186,6 +188,8 @@ export async function submitRequest(
         expiresAt: now + config.requestExpiryHours * HOUR,
         amountRappen: offer.priceRappen,
         currency: offer.currency,
+        seriesId: null,
+        seriesReplacement: false,
         createdAt: now,
       },
       guard,
@@ -206,14 +210,12 @@ async function loadConfig(deps: RequestsServiceDeps, tenantSlug: string): Promis
 }
 
 /** The request as the payment part needs it, or `null` if its offer or location is gone. */
-export function paymentContext(
-  deps: Pick<RequestsServiceDeps, 'now'>,
+export async function paymentContext(
+  deps: Pick<RequestsServiceDeps, 'now' | 'requests'>,
   config: TenantConfig,
   request: RequestRecord,
-): PaymentContext | null {
-  const offer = config.offers.find((o) => o.id === request.offerId)
-  const location = config.locations.find((l) => l.id === request.locationId)
-  return offer && location ? { config, request, offer, location, now: deps.now() } : null
+): Promise<PaymentContext | null> {
+  return toPaymentContext(config, request, await loadSeries(deps.requests, request), deps.now())
 }
 
 /**
@@ -254,7 +256,7 @@ export async function confirmRequest(
   })
   if (result.ok) {
     // From now on the amount is due; who collects it and how is up to the payment part.
-    const payment = paymentContext(deps, config, result.request)
+    const payment = await paymentContext(deps, config, result.request)
     if (payment) await deps.payment.due(payment)
     return result.request
   }
@@ -265,16 +267,21 @@ export async function confirmRequest(
   throw new RequestError('not_open', 'The request is no longer open')
 }
 
-export interface BookForCustomerInput {
-  tenantSlug: string
+/** A time the operator chose from the free times, with the room she saw free. */
+export interface BookingSlot {
   /** Location slug. */
   location: string
-  /** Offer slug; may be an offer the form does not show. */
-  offer: string
   start: EpochMs
-  /** Studio and room the operator saw free when she chose the time. */
   studioId: string
   roomId: string
+}
+
+export interface BookForCustomerInput {
+  tenantSlug: string
+  /** Offer slug; may be an offer the form does not show. */
+  offer: string
+  /** One time, or several: they then form a series. */
+  slots: BookingSlot[]
   name: string
   email: string
   phone?: string
@@ -283,34 +290,34 @@ export interface BookForCustomerInput {
   message?: string
 }
 
-/**
- * The operator books an appointment for a customer herself: it is confirmed at once and the
- * customer receives the confirmation (with calendar entry, payment details and their link to
- * cancel) – no acknowledgement, no deadline.
- *
- * As with every confirmation, calendars are NOT read again: the operator picks a free time,
- * books the room in the studio's system and then saves, so the room feed may already show the
- * room as occupied. Checked at the moment of writing, serialised per tenant: the time lies ahead
- * and no other confirmed appointment conflicts (travel time included).
- */
-export async function bookForCustomer(
-  deps: RequestsServiceDeps,
-  input: BookForCustomerInput,
-): Promise<RequestRecord> {
+/** More appointments than this are not booked in one go. */
+export const MAX_SERIES_LENGTH = 30
+
+interface Booking {
+  config: TenantConfig
+  offer: OfferConfig
+  slot: BookingSlot
+  customer: { name: string; email: string; phone: string | null; locale: Locale }
+  message: string | null
+  series: { id: string; replacement: boolean } | null
+  notify: MailKind[]
+}
+
+/** Creates one appointment and confirms it at once; nothing is left behind if that fails. */
+async function bookOne(deps: RequestsServiceDeps, booking: Booking): Promise<RequestRecord> {
+  const { config, offer, slot, customer } = booking
   const now = deps.now()
-  const config = await loadConfig(deps, input.tenantSlug)
-  const offer = config.offers.find((o) => o.slug === input.offer)
-  const location = config.locations.find((l) => l.slug === input.location && l.status === 'active')
+  const location = config.locations.find((l) => l.slug === slot.location && l.status === 'active')
   const room = location?.studios
-    .find((s) => s.id === input.studioId)
-    ?.rooms.find((r) => r.id === input.roomId)
-  if (!offer || !location || !room || input.start <= now) {
+    .find((s) => s.id === slot.studioId)
+    ?.rooms.find((r) => r.id === slot.roomId)
+  if (!location || !room || slot.start <= now) {
     throw new RequestError('slot_unavailable', 'This time cannot be booked')
   }
   const candidate = {
     locationId: location.id,
-    start: input.start,
-    end: input.start + offer.durationMinutes * MINUTE,
+    start: slot.start,
+    end: slot.start + offer.durationMinutes * MINUTE,
   }
 
   let created: RequestRecord | null = null
@@ -321,13 +328,13 @@ export async function bookForCustomer(
         reference: deps.generateReference(),
         locationId: location.id,
         offerId: offer.id,
-        studioId: input.studioId,
-        roomId: input.roomId,
-        customerName: input.name,
-        customerEmail: input.email,
-        customerPhone: input.phone === undefined || input.phone === '' ? null : input.phone,
-        message: input.message === undefined || input.message === '' ? null : input.message,
-        locale: input.locale,
+        studioId: slot.studioId,
+        roomId: slot.roomId,
+        customerName: customer.name,
+        customerEmail: customer.email,
+        customerPhone: customer.phone,
+        message: booking.message,
+        locale: customer.locale,
         submittedBy: 'operator',
         startsAt: candidate.start,
         endsAt: candidate.end,
@@ -335,6 +342,8 @@ export async function bookForCustomer(
         expiresAt: null,
         amountRappen: offer.priceRappen,
         currency: offer.currency,
+        seriesId: booking.series?.id ?? null,
+        seriesReplacement: booking.series?.replacement ?? false,
         createdAt: now,
       },
       conflictGuard(candidate, now, config.settings),
@@ -347,19 +356,141 @@ export async function bookForCustomer(
   }
   if (!created) throw new Error('Could not generate a unique request reference')
 
+  const confirmed = await deps.requests.changeStatus(config.tenantId, created.id, {
+    from: 'requested',
+    to: 'confirmed',
+    at: now,
+    guard: conflictGuard(candidate, now, config.settings),
+    notify: booking.notify,
+  })
+  if (confirmed.ok) return confirmed.request
+  // Another confirmation slipped in between: the customer never heard of this entry, so it is
+  // closed without any e-mail.
+  await deps.requests.changeStatus(config.tenantId, created.id, {
+    from: 'requested',
+    to: 'declined',
+    at: now,
+    note: 'Booking by the operator could not be confirmed',
+  })
+  throw new RequestError('conflict', 'Another confirmed appointment is in the way')
+}
+
+/**
+ * The operator books for a customer herself: one appointment, or several that form a series.
+ * Everything is confirmed at once and the customer receives one confirmation (with calendar
+ * entries, payment details and their links to cancel) – no acknowledgement, no deadline.
+ *
+ * A series is billed once, as a whole. If one of its times cannot be booked, none is.
+ *
+ * As with every confirmation, calendars are NOT read again: the operator picks free times,
+ * books the rooms in the studio's system and then saves, so the room feeds may already show
+ * the rooms as occupied. Checked at the moment of writing, serialised per tenant: the times lie
+ * ahead and no other confirmed appointment conflicts (travel time included).
+ */
+export async function bookForCustomer(
+  deps: RequestsServiceDeps,
+  input: BookForCustomerInput,
+): Promise<RequestRecord[]> {
+  const config = await loadConfig(deps, input.tenantSlug)
+  const offer = config.offers.find((o) => o.slug === input.offer)
+  const slots = [...input.slots].sort((a, b) => a.start - b.start)
+  const distinct = new Set(slots.map((slot) => slot.start)).size === slots.length
+  if (!offer || slots.length === 0 || slots.length > MAX_SERIES_LENGTH || !distinct) {
+    throw new RequestError('slot_unavailable', 'These times cannot be booked')
+  }
+  const single = slots.length === 1
+
+  const booked: RequestRecord[] = []
   try {
-    return await confirmRequest(deps, { tenantSlug: input.tenantSlug, requestId: created.id })
+    for (const slot of slots) {
+      booked.push(
+        await bookOne(deps, {
+          config,
+          offer,
+          slot,
+          customer: {
+            name: input.name,
+            email: input.email,
+            phone: input.phone === undefined || input.phone === '' ? null : input.phone,
+            locale: input.locale,
+          },
+          message: input.message === undefined || input.message === '' ? null : input.message,
+          series: null,
+          notify: single ? ['request_confirmed_customer'] : [],
+        }),
+      )
+    }
   } catch (error) {
-    // Another confirmation slipped in between: the customer never heard of this entry, so it
-    // is closed without any e-mail.
-    await deps.requests.changeStatus(config.tenantId, created.id, {
-      from: 'requested',
-      to: 'declined',
-      at: deps.now(),
-      note: 'Booking by the operator could not be confirmed',
-    })
+    // All or nothing: the customer has not heard of the ones booked so far.
+    for (const request of booked) {
+      await deps.requests.changeStatus(config.tenantId, request.id, {
+        from: 'confirmed',
+        to: 'cancelled',
+        at: deps.now(),
+        cancellation: { by: 'operator', fee: false },
+        note: 'Another appointment of the series could not be booked',
+      })
+    }
     throw error
   }
+
+  const lead = booked[0]!
+  if (!single) {
+    await deps.requests.formSeries(
+      config.tenantId,
+      lead.id,
+      booked.map((request) => request.id),
+    )
+  }
+  const stored = single ? booked : await deps.requests.listSeries(config.tenantId, lead.id)
+  // From now on the amount is due – for a series once, as a whole.
+  const payment = await paymentContext(deps, config, stored[0]!)
+  if (payment) await deps.payment.due(payment)
+  if (!single) {
+    await deps.requests.queueMail(
+      config.tenantId,
+      lead.id,
+      ['series_confirmed_customer'],
+      deps.now(),
+    )
+  }
+  return stored
+}
+
+/**
+ * Books one more appointment into a series, in place of one that was cancelled in time (or by
+ * the operator). It is not billed again; the customer receives a confirmation for it.
+ */
+export async function bookMakeUp(
+  deps: RequestsServiceDeps,
+  input: { tenantSlug: string; seriesId: string; slot: BookingSlot },
+): Promise<RequestRecord> {
+  const config = await loadConfig(deps, input.tenantSlug)
+  const series = await deps.requests.listSeries(config.tenantId, input.seriesId)
+  // Contact data is kept longest on the first request (it carries the open payment).
+  const source = series.find((r) => r.id === input.seriesId) ?? series[0]
+  const offer = config.offers.find((o) => o.id === source?.offerId)
+  if (!source || !offer) throw new RequestError('not_found', 'Unknown series')
+  if (appointmentsToMakeUp(series) === 0) {
+    throw new RequestError('not_open', 'No appointment of this series is to be made up for')
+  }
+  if (source.customerName === null || source.customerEmail === null) {
+    throw new RequestError('not_found', 'The contact data of this series has been removed')
+  }
+  return bookOne(deps, {
+    config,
+    offer,
+    slot: input.slot,
+    customer: {
+      name: source.customerName,
+      email: source.customerEmail,
+      phone: source.customerPhone,
+      locale: source.locale,
+    },
+    message: null,
+    series: { id: input.seriesId, replacement: true },
+    notify: ['request_confirmed_customer'],
+  })
 }
 
 /**
@@ -422,7 +553,7 @@ export async function markRequestPaid(
 ): Promise<RequestRecord> {
   const config = await loadConfig(deps, input.tenantSlug)
   const request = await deps.requests.findRequest(config.tenantId, input.requestId)
-  const payment = request ? paymentContext(deps, config, request) : null
+  const payment = request ? await paymentContext(deps, config, request) : null
   if (!request || !payment || !(await deps.payment.markPaid(payment))) {
     throw new RequestError('not_open', 'No appointment awaiting payment')
   }
@@ -608,25 +739,38 @@ export async function acceptAlternative(
 export interface CancellationTerms {
   /** Whether the request can be cancelled at all (not yet processed to an end, not in the past). */
   possible: boolean
-  /** A customer cancelling now pays nothing. */
+  /**
+   * A customer cancelling now loses nothing: a single appointment costs nothing, an appointment
+   * of a series is made up for.
+   */
   free: boolean
-  /** Until when a customer can cancel a confirmed appointment free of charge. */
+  /** Until when a customer can cancel a confirmed appointment without losing it. */
   freeUntil: EpochMs
+  /** Part of a series: never refunded, but made up for if cancelled in time. */
+  series: boolean
 }
 
-/** What cancelling would mean right now (Pflichtenheft, section 11.3). Hours are real hours. */
+/**
+ * What cancelling would mean right now (Pflichtenheft, section 11.3). Hours and days are real
+ * time spans. A single appointment is free of charge until `freeCancellationHours` before it;
+ * an appointment of a series is made up for if cancelled `seriesCancellationDays` before it.
+ */
 export function cancellationTerms(
-  request: Pick<RequestRecord, 'status' | 'startsAt'>,
-  config: Pick<TenantConfig, 'freeCancellationHours'>,
+  request: Pick<RequestRecord, 'status' | 'startsAt' | 'seriesId'>,
+  config: Pick<TenantConfig, 'freeCancellationHours' | 'seriesCancellationDays'>,
   now: EpochMs,
 ): CancellationTerms {
-  const freeUntil = request.startsAt - config.freeCancellationHours * HOUR
+  const series = request.seriesId !== null
+  const freeUntil =
+    request.startsAt -
+    (series ? config.seriesCancellationDays * DAY : config.freeCancellationHours * HOUR)
   const confirmed = request.status === 'confirmed'
   const open = request.status === 'requested' || request.status === 'alternative_proposed'
   return {
     possible: open || (confirmed && request.startsAt > now),
     free: !confirmed || now <= freeUntil,
     freeUntil,
+    series,
   }
 }
 
@@ -634,7 +778,9 @@ export function cancellationTerms(
  * Cancels a confirmed appointment, or withdraws a request that is still open.
  *
  * By the customer: free of charge until `freeCancellationHours` before the appointment,
- * afterwards the full amount stays due. By the operator: always free of charge. The time
+ * afterwards the full amount stays due. By the operator: always free of charge. An appointment
+ * of a series is never refunded: cancelled in time (or by the operator) it is made up for with
+ * another appointment, cancelled too late it is forfeited. The time
  * becomes requestable again; the studio booking has to be cancelled by the operator herself.
  */
 export async function cancelRequest(
@@ -674,7 +820,7 @@ export async function cancelRequest(
   if (result.ok) {
     // Nothing is owed any more, unless the customer cancelled too late. What was already paid
     // stays with the payment part as paid: the operator has to refund it.
-    const payment = paymentContext(deps, config, result.request)
+    const payment = await paymentContext(deps, config, result.request)
     if (payment && !fee) await deps.payment.waived(payment)
     return result.request
   }
@@ -700,12 +846,12 @@ export async function loadProposals(
  * removed yet, and a payment part that issues invoices for it.
  */
 export async function invoiceAvailable(
-  deps: Pick<RequestsServiceDeps, 'payment' | 'now'>,
+  deps: Pick<RequestsServiceDeps, 'payment' | 'now' | 'requests'>,
   request: RequestRecord,
   config: TenantConfig,
 ): Promise<boolean> {
   if (request.personalDataRemovedAt !== null || request.customerEmail === null) return false
-  const payment = paymentContext(deps, config, request)
+  const payment = await paymentContext(deps, config, request)
   return payment ? deps.payment.canInvoice(payment) : false
 }
 
@@ -721,7 +867,7 @@ export async function requestInvoice(
   const config = await loadConfig(deps, input.tenantSlug)
   const request = await deps.requests.findRequest(config.tenantId, input.requestId)
   if (!request) throw new RequestError('not_found', 'Request not found')
-  const payment = paymentContext(deps, config, request)
+  const payment = await paymentContext(deps, config, request)
   if (!payment || !(await invoiceAvailable(deps, request, config))) {
     throw new RequestError('not_open', 'No invoice available for this request')
   }

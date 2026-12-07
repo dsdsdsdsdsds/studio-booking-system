@@ -1,0 +1,37 @@
+# Local development with ddev (https://ddev.com), e.g. on OrbStack.
+# NOT TESTED by the author of this file (no Docker available where it was written) –
+# see README «Lokal starten». First start: `ddev start`, then `ddev pnpm install`.
+name: studio-booking
+type: generic
+docroot: ''
+webserver_type: generic
+nodejs_version: '22'
+corepack_enable: true
+database:
+  type: postgres
+  version: '16'
+# The API (Hono, port 3000 inside the container) is started with the project and served at
+# https://studio-booking.ddev.site
+web_extra_daemons:
+  - name: api
+    command: 'pnpm install --frozen-lockfile && pnpm dev'
+    directory: /var/www/html
+web_extra_exposed_ports:
+  - name: api
+    container_port: 3000
+    http_port: 80
+    https_port: 443
+# ddev's database is reachable as host `db` (user, password and database: `db`); its built-in
+# Mailpit takes mail on localhost:1025 and shows it at https://studio-booking.ddev.site:8026
+web_environment:
+  - DATABASE_URL=postgres://db:db@db:5432/db
+  - PORT=3000
+  - TENANT_SLUG=default
+  - PUBLIC_API_URL=https://studio-booking.ddev.site
+  - MAIL_TRANSPORT=smtp
+  - SMTP_URL=smtp://localhost:1025
+  - MAIL_FROM=booking@studio-booking.ddev.site
+  - OPERATOR_EMAIL=operator@studio-booking.ddev.site
+  - LINK_SIGNING_SECRET=local-development-only-not-a-secret-0000
+  - CALENDAR_PROVIDER=fixture
+  - SEED_DEV_CALENDARS=true

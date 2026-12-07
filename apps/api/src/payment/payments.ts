@@ -3,6 +3,7 @@ import type { MailAttachment } from '../mail/mailer'
 import type { RequestRecord } from '../requests/repository'
 import type { PaymentLedger } from './ledger'
 import type { PaymentSettingsStore } from './settings'
+import { billed } from './method'
 import type {
   BillingAddress,
   MethodContext,
@@ -72,10 +73,15 @@ const TEXTS: Record<Locale, { viaStudio: string; billingAddress: string }> = {
   },
 }
 
-/** Something is owed for a confirmed appointment and for one that was cancelled too late. */
+/**
+ * Something is owed for a confirmed appointment and for one that was cancelled too late. A
+ * series stays owed as a whole: a cancelled appointment of it is made up for, never refunded.
+ */
 function billable(request: RequestRecord): boolean {
   return (
-    request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
+    request.seriesId !== null ||
+    request.status === 'confirmed' ||
+    (request.status === 'cancelled' && request.cancellationFee)
   )
 }
 
@@ -108,14 +114,14 @@ export function createPayments(deps: {
 
   const state = async (context: PaymentContext): Promise<PaymentState> => {
     const { request, config, now } = context
-    const claim = await ledger.find(config.tenantId, request.id)
+    const claim = await ledger.find(config.tenantId, billed(context).claimId)
     // Money that was received stays received, whatever happens to the appointment.
     if (claim?.status === 'paid') return 'paid'
     if (!billable(request)) return 'none'
     if (claim) return 'open'
     if (await studioCollects(context)) return 'via_studio'
     // Safety net: `due` normally created the claim when the appointment was confirmed.
-    await ledger.open(config.tenantId, request.id, now)
+    await ledger.open(config.tenantId, billed(context).claimId, now)
     return 'open'
   }
 
@@ -123,7 +129,7 @@ export function createPayments(deps: {
   const withClaim = async (context: PaymentContext): Promise<MethodContext | null> => {
     const current = await state(context)
     if (current !== 'open' && current !== 'paid') return null
-    const claim = await ledger.find(context.config.tenantId, context.request.id)
+    const claim = await ledger.find(context.config.tenantId, billed(context).claimId)
     return claim ? { ...context, claim } : null
   }
 
@@ -132,11 +138,13 @@ export function createPayments(deps: {
 
     async due(context) {
       if (!billable(context.request) || (await studioCollects(context))) return
-      await ledger.open(context.config.tenantId, context.request.id, context.now)
+      await ledger.open(context.config.tenantId, billed(context).claimId, context.now)
     },
 
     async waived(context) {
-      await ledger.release(context.config.tenantId, context.request.id)
+      // One appointment of a series less changes nothing: the series is not refunded.
+      if (context.request.seriesId !== null) return
+      await ledger.release(context.config.tenantId, billed(context).claimId)
     },
 
     state,
@@ -144,7 +152,7 @@ export function createPayments(deps: {
 
     async markPaid(context) {
       if ((await state(context)) !== 'open') return false
-      return ledger.markPaid(context.config.tenantId, context.request.id, context.now)
+      return ledger.markPaid(context.config.tenantId, billed(context).claimId, context.now)
     },
 
     async instructions(context) {
@@ -152,7 +160,7 @@ export function createPayments(deps: {
       if (current === 'via_studio') {
         return { text: TEXTS[context.request.locale].viaStudio, attachments: [] }
       }
-      if (current !== 'open' || context.request.amountRappen <= 0) return null
+      if (current !== 'open' || billed(context).amountRappen <= 0) return null
       const claimed = await withClaim(context)
       return claimed ? method.instructions(claimed) : null
     },
@@ -185,7 +193,7 @@ export function createPayments(deps: {
     },
 
     async billingAddress(context) {
-      const claim = await ledger.find(context.config.tenantId, context.request.id)
+      const claim = await ledger.find(context.config.tenantId, billed(context).claimId)
       return claim?.billingAddress ?? null
     },
 
@@ -201,7 +209,7 @@ export function createPayments(deps: {
       if (!claimed || !(await method.canInvoice(claimed))) return 'unavailable'
       const stored = await ledger.setBillingAddress(
         context.config.tenantId,
-        context.request.id,
+        billed(context).claimId,
         address,
       )
       return stored ? 'ok' : 'unavailable'

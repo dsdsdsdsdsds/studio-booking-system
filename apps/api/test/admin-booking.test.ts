@@ -1,4 +1,4 @@
-import { DAY } from '@studio-booking/core'
+import { DAY, HOUR } from '@studio-booking/core'
 import type { FeedSnapshot } from '@studio-booking/core'
 import ICAL from 'ical.js'
 import { describe, expect, it } from 'vitest'
@@ -7,15 +7,25 @@ import { InMemoryAdminRepository } from '../src/admin/in-memory-repository'
 import type { AdminSettings } from '../src/admin/repository'
 import { createApp } from '../src/app'
 import { signManageToken } from '../src/links/tokens'
-import { deliverMail } from '../src/mail/delivery'
+import { customerUrl, deliverMail } from '../src/mail/delivery'
 import { InMemoryMailer } from '../src/mail/mailer'
-import { cancelRequest, confirmRequest, submitRequest } from '../src/requests/service'
+import { qrBillDocument } from '../src/payment/qr-bill-method'
+import { toPaymentContext } from '../src/requests/series'
+import {
+  bookForCustomer,
+  cancelRequest,
+  confirmRequest,
+  submitRequest,
+} from '../src/requests/service'
 import { getSlots } from '../src/slots/service'
-import { defaultFeeds, fresh, iv, wed, zh } from './fixtures'
+import { NOW, defaultFeeds, fresh, iv, wed, zh } from './fixtures'
 import { LINK_SECRET, MAIL_SETTINGS, anna, requestDeps } from './requests.fixtures'
 
-function setup(feeds: Record<string, FeedSnapshot> = defaultFeeds()) {
-  const context = requestDeps({ feeds })
+function setup(
+  feeds: Record<string, FeedSnapshot> = defaultFeeds(),
+  options: Parameters<typeof requestDeps>[0] = {},
+) {
+  const context = requestDeps({ feeds, ...options })
   const settings = {
     operatorLocale: 'de',
     availabilityMode: 'calendars',
@@ -38,14 +48,14 @@ function setup(feeds: Record<string, FeedSnapshot> = defaultFeeds()) {
   })
   let cookie = ''
   const get = (path: string) => app.request(path, cookie ? { headers: { cookie } } : {})
-  const post = (path: string, fields: Record<string, string> = {}) =>
+  const post = (path: string, fields: Record<string, string | string[]> = {}) =>
     app.request(path, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
         ...(cookie ? { cookie } : {}),
       },
-      body: new URLSearchParams(fields).toString(),
+      body: query(fields),
     })
   const login = async () => {
     await post('/admin/login')
@@ -65,13 +75,22 @@ function setup(feeds: Record<string, FeedSnapshot> = defaultFeeds()) {
   return { ...context, admin, get, anonymous, post, login, delivered }
 }
 
+/** Form fields as the browser sends them; a list repeats the field. */
+const query = (fields: Record<string, string | string[]>) =>
+  new URLSearchParams(
+    Object.entries(fields).flatMap(([name, value]) =>
+      [value].flat().map((v): [string, string] => [name, v]),
+    ),
+  ).toString()
+
+/** A ticked time as it travels in the forms; by default Wednesday 10:00 in Zug, room 1. */
+const slot = (start = wed(10), location = 'zug', studio = 'mojo', room = 'mojo-1') =>
+  `${location}|${new Date(start).toISOString()}|${studio}|${room}`
+
 /** The form as the operator sends it for Wednesday 10:00 in Zug, room 1. */
-const booking = (overrides: Record<string, string> = {}) => ({
+const booking = (overrides: Record<string, string | string[]> = {}) => ({
   offer: 'einzelstunde',
-  location: 'zug',
-  start: new Date(wed(10)).toISOString(),
-  studio: 'mojo',
-  room: 'mojo-1',
+  slot: slot(),
   name: 'Carla Kundin',
   email: 'carla@example.test',
   phone: '',
@@ -101,11 +120,9 @@ describe('booking for a customer', () => {
     await login()
     const text = await (await get('/admin/book?offer=einzelstunde')).text()
     expect(text).toContain('Mittwoch, 9. Dezember 2026')
-    const link = `/admin/book/new?offer=einzelstunde&amp;location=zug&amp;start=${encodeURIComponent(
-      new Date(wed(10)).toISOString(),
-    )}&amp;studio=mojo&amp;room=mojo-1`
-    expect(text).toContain(link)
-    expect(text).toContain('location=zuerich')
+    expect(text).toContain(`name="slot" value="${slot()}"`)
+    expect(text).toContain(`value="${slot(wed(14), 'zuerich', 'xoxo', 'xoxo-1')}"`)
+    expect(text).toContain('formaction="/admin/book/new"')
     // The week after has nothing.
     expect(await (await get('/admin/book?offer=einzelstunde&from=2026-12-14')).text()).toContain(
       'Keine freien Zeiten in dieser Woche.',
@@ -123,22 +140,25 @@ describe('booking for a customer', () => {
     expect(forCustomers.slots.filter((s) => s.location === 'zug')).toHaveLength(0)
     const text = await (await get('/admin/book?offer=einzelstunde')).text()
     expect(text).toContain('Montag, 7. Dezember 2026')
-    expect(text).toContain('>08:30<')
+    expect(text).toContain(slot(zh(2026, 12, 7, 8, 30)))
     // But never a time that has already begun.
     clock.now = zh(2026, 12, 7, 8, 40)
     const later = await (await get('/admin/book?offer=einzelstunde')).text()
-    expect(later).not.toContain('>08:30<')
-    expect(later).toContain('>09:00<')
+    expect(later).not.toContain(slot(zh(2026, 12, 7, 8, 30)))
+    expect(later).toContain(slot(zh(2026, 12, 7, 9)))
   })
 
   it('shows the chosen time with studio, room and portal before anything is booked', async () => {
     const { get, login, requests } = setup()
     await login()
-    const text = await (await get(`/admin/book/new?${new URLSearchParams(booking())}`)).text()
+    const text = await (await get(`/admin/book/new?${query(booking())}`)).text()
     expect(text).toContain('Mittwoch, 9. Dezember 2026, 10:00–11:00 Uhr')
     expect(text).toContain('Studio Mojo, Raum 1')
     expect(text).toContain('https://portal.example.test/mojo')
-    expect(text).toContain('Buche den Raum zuerst im System des Studios.')
+    expect(text).toContain('Buche die Räume zuerst im System des Studios.')
+    // What the operator asked to be reminded of when booking directly.
+    expect(text).toContain('Die Liste der freien Zeiten ist eine Hilfe, keine Schranke')
+    expect(text).toContain('erhält der Kunde trotzdem eine Zusage')
     expect(requests.requests).toHaveLength(0)
   })
 
@@ -215,10 +235,7 @@ describe('booking for a customer', () => {
     await login()
 
     // 11:30–12:30 in Zug leaves less than two hours to get to Zürich.
-    const response = await post(
-      '/admin/book/new',
-      booking({ start: new Date(wed(11, 30)).toISOString() }),
-    )
+    const response = await post('/admin/book/new', booking({ slot: slot(wed(11, 30)) }))
     expect(response.status).toBe(422)
     const text = await response.text()
     expect(text).toContain('Ein anderer bestätigter Termin steht im Weg')
@@ -230,7 +247,12 @@ describe('booking for a customer', () => {
   it('refuses a time in the past, an unknown room or a location in preparation', async () => {
     const { post, login, requests, clock } = setup()
     await login()
-    for (const fields of [{ room: 'xoxo-1' }, { location: 'bern' }, { offer: 'nope' }]) {
+    for (const fields of [
+      { slot: slot(wed(10), 'zug', 'mojo', 'xoxo-1') },
+      { slot: slot(wed(10), 'bern') },
+      { offer: 'nope' },
+      { slot: [] },
+    ]) {
       const response = await post('/admin/book/new', booking(fields))
       expect(response.headers.get('location')).toBe('/admin/book')
     }
@@ -271,6 +293,236 @@ describe('booking for a customer', () => {
       booking({ name: '"><script>alert(1)</script>', email: 'x' }),
     )
     expect(await response.text()).not.toContain('<script>alert(1)')
+  })
+})
+
+const PAYEE = {
+  name: 'Pilates Beispiel',
+  iban: 'CH58 0079 1123 0008 8901 2',
+  street: 'Musterweg',
+  buildingNumber: '7',
+  postalCode: '6300',
+  city: 'Zug',
+  country: 'CH',
+  vat: null,
+}
+
+describe('series', () => {
+  /** Three Wednesdays at 10:00 in Zug. */
+  const weekly = [wed(10), wed(10) + 7 * DAY, wed(10) + 14 * DAY]
+  const series = () => booking({ slot: weekly.map((start) => slot(start)) })
+  const id = (n: number) => ({ tenantSlug: 'default', requestId: `request-${n}` })
+  const booked = async () => {
+    const context = setup(defaultFeeds(), { payee: PAYEE })
+    await context.login()
+    const response = await context.post('/admin/book/new', series())
+    await context.delivered()
+    return { ...context, response }
+  }
+
+  it('keeps what was ticked in other weeks while paging through the weeks', async () => {
+    const { get, login } = setup()
+    await login()
+    const other = slot(weekly[1])
+    const text = await (
+      await get(`/admin/book?${query({ offer: 'einzelstunde', slot: [slot(), other] })}`)
+    ).text()
+    expect(text).toContain(`name="slot" value="${slot()}" checked`)
+    expect(text).toContain('Bereits gewählt in anderen Wochen')
+    expect(text).toContain(`name="slot" value="${other}" checked`)
+    expect(text).toContain('Mittwoch, 16. Dezember 2026, 10:00–11:00 Uhr')
+  })
+
+  it('asks for at least one time and shows a series before it is booked', async () => {
+    const { get, login, requests } = setup()
+    await login()
+    const none = await get('/admin/book/new?offer=einzelstunde')
+    expect(none.headers.get('location')).toBe('/admin/book?offer=einzelstunde&failed=none')
+    expect(await (await get(none.headers.get('location')!)).text()).toContain(
+      'Bitte kreuze mindestens eine Zeit an.',
+    )
+
+    const text = await (await get(`/admin/book/new?${query(series())}`)).text()
+    expect(text).toContain('Termine (3)')
+    expect(text).toContain('Mittwoch, 23. Dezember 2026, 10:00–11:00 Uhr')
+    expect(text).toContain('CHF 420.00')
+    expect(text).toContain('Diese Termine bilden eine Serie')
+    expect(requests.requests).toHaveLength(0)
+  })
+
+  it('confirms all appointments at once, with one confirmation and one invoice', async () => {
+    const context = setup(defaultFeeds(), { payee: PAYEE })
+    const { post, login, requests, delivered, ledger, mailDeps } = context
+    await login()
+    const response = await post('/admin/book/new', series())
+    expect(response.status).toBe(303)
+    expect(requests.requests.map((r) => [r.status, r.seriesId, r.startsAt])).toEqual(
+      weekly.map((start) => ['confirmed', 'request-1', start]),
+    )
+    // One claim for the whole series, kept under its first request.
+    expect([...ledger.claims.keys()]).toEqual(['tenant-1:request-1'])
+
+    const mails = await delivered()
+    expect(mails).toHaveLength(1)
+    const [mail] = mails
+    expect(mail!.to).toBe('carla@example.test')
+    expect(mail!.subject).toBe('Zusage: 3 Termine Einzelstunde')
+    for (const day of ['9.', '16.', '23.']) {
+      expect(mail!.text).toContain(`Mittwoch, ${day} Dezember 2026, 10:00–11:00 Uhr, Studio Mojo`)
+    }
+    for (const stored of requests.requests) {
+      expect(mail!.text).toContain(customerUrl(stored, mailDeps))
+    }
+    expect(mail!.text).toContain('CHF 420.00')
+    expect(mail!.text).toContain('Die QR-Rechnung über CHF 420.00')
+    expect(mail!.text).toContain('mindestens 7 Tage vorher')
+    expect(mail!.attachments!.map((a) => a.filename)).toEqual([
+      'termine.ics',
+      'qr-rechnung-A-TEST1.pdf',
+    ])
+    const events = new ICAL.Component(
+      ICAL.parse(String(mail!.attachments![0]!.content)),
+    ).getAllSubcomponents('vevent')
+    expect(events).toHaveLength(3)
+  })
+
+  it('bills the series as a whole: every appointment listed, one total', async () => {
+    const { requests, config, ledger } = await booked()
+    const bill = qrBillDocument(PAYEE, {
+      config,
+      request: requests.requests[1]!,
+      offer: config.offers[1]!,
+      location: config.locations[0]!,
+      now: NOW,
+      series: requests.requests,
+      claim: ledger.claims.get('tenant-1:request-1')!,
+    })!
+    expect(bill.filename).toBe('qr-rechnung-A-TEST1.pdf')
+    expect(bill.document.data.amount).toBe(420)
+    expect(bill.document.rows.filter(([label]) => label === 'Termin')).toHaveLength(3)
+    expect(bill.document.rows).toContainEqual(['Angebot', '3 × Einzelstunde (60 Min.)'])
+    expect(bill.document.rows).toContainEqual(['Preis', 'CHF 420.00'])
+  })
+
+  it('books none of the appointments if one of them collides', async () => {
+    const { post, login, requests, deps, delivered, ledger } = setup()
+    // Already booked: Zürich on the third Wednesday at 12:00 – too close to 10:00–11:00 in Zug.
+    await bookForCustomer(deps, {
+      tenantSlug: 'default',
+      offer: 'einzelstunde',
+      slots: [
+        { location: 'zuerich', start: weekly[2]! + 2 * HOUR, studioId: 'xoxo', roomId: 'xoxo-1' },
+      ],
+      name: 'Ben Beispiel',
+      email: 'ben@example.test',
+      locale: 'de',
+    })
+    await delivered()
+    await login()
+
+    const response = await post('/admin/book/new', series())
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('Es wurde nichts gebucht.')
+    expect(requests.requests.filter((r) => r.status === 'confirmed').map((r) => r.id)).toEqual([
+      'request-1',
+    ])
+    expect(requests.requests.every((r) => r.seriesId === null)).toBe(true)
+    expect(await delivered()).toHaveLength(0)
+    expect([...ledger.claims.keys()]).toEqual(['tenant-1:request-1'])
+  })
+
+  it('shows the series on the page of each appointment and marks it paid as a whole', async () => {
+    const { response, get, post, deps, config, requests } = await booked()
+    const page = response.headers.get('location')!
+    const text = await (await get(page)).text()
+    expect(text).toContain('Serie A-TEST1')
+    expect(text).toContain('eine Rechnung über CHF 420.00')
+    expect(text).toContain('Mittwoch, 16. Dezember 2026, 10:00–11:00 Uhr')
+
+    await post(page, { action: 'paid' })
+    for (const request of requests.requests) {
+      const payment = toPaymentContext(config, request, requests.requests, NOW)!
+      expect(await deps.payment.state(payment)).toBe('paid')
+    }
+  })
+
+  it('makes up for an appointment cancelled in time instead of refunding it', async () => {
+    const { get, post, deps, requests, delivered, ledger, clock } = await booked()
+    // Nine days before the second appointment.
+    await cancelRequest(deps, { ...id(2), by: 'customer' })
+    expect(requests.requests[1]).toMatchObject({ status: 'cancelled', cancellationFee: false })
+    expect(ledger.claims.get('tenant-1:request-1')?.status).toBe('open')
+    const [toCustomer, toOperator] = await delivered()
+    expect(toCustomer!.text).toContain('Der Termin geht nicht verloren')
+    expect(toCustomer!.text).not.toContain('Es entstehen dir keine Kosten')
+    expect(toOperator!.text).toContain('Der Termin ist nachzuholen')
+
+    const overview = await (await get('/admin/requests')).text()
+    expect(overview).toContain('Nachzuholen (1)')
+    expect(overview).toContain('href="/admin/book?series=request-1"')
+    const times = await (await get('/admin/book?series=request-1')).text()
+    expect(times).toContain('Für die Serie A-TEST1 von Carla Kundin: noch 1 Termin(e) nachzuholen')
+
+    const newTime = slot(wed(11) + 7 * DAY)
+    const form = await (
+      await get(`/admin/book/new?${query({ series: 'request-1', slot: newTime })}`)
+    ).text()
+    expect(form).toContain('Mittwoch, 16. Dezember 2026, 11:00–12:00 Uhr')
+    const made = await post('/admin/book/new', { series: 'request-1', slot: newTime })
+    expect(made.status).toBe(303)
+    expect(requests.requests[3]).toMatchObject({
+      status: 'confirmed',
+      seriesId: 'request-1',
+      seriesReplacement: true,
+      customerEmail: 'carla@example.test',
+      startsAt: wed(11) + 7 * DAY,
+    })
+    // Not billed again.
+    expect([...ledger.claims.keys()]).toEqual(['tenant-1:request-1'])
+    const [confirmation, ...rest] = await delivered()
+    expect(rest).toHaveLength(0)
+    expect(confirmation!.text).toContain('gehört zu deiner Serie A-TEST1')
+    expect(confirmation!.attachments!.map((a) => a.filename)).toEqual(['termin.ics'])
+
+    expect(await (await get('/admin/requests')).text()).not.toContain('Nachzuholen')
+    // Nothing left to make up for: a second one is refused.
+    clock.now += HOUR
+    const again = await post('/admin/book/new', { series: 'request-1', slot: slot(wed(9)) })
+    expect(again.status).toBe(422)
+    expect(await again.text()).toContain('kein Termin (mehr) nachzuholen')
+    expect(requests.requests).toHaveLength(4)
+  })
+
+  it('forfeits an appointment the customer cancels less than seven days before', async () => {
+    const { get, deps, requests, delivered, ledger } = await booked()
+    // Two days before the first appointment.
+    await cancelRequest(deps, { ...id(1), by: 'customer' })
+    expect(requests.requests[0]).toMatchObject({ status: 'cancelled', cancellationFee: true })
+    expect(ledger.claims.get('tenant-1:request-1')?.status).toBe('open')
+    const [toCustomer] = await delivered()
+    expect(toCustomer!.text).toContain('weniger als 7 Tage vor dem Termin kam, verfällt er')
+    expect(await (await get('/admin/requests')).text()).not.toContain('Nachzuholen')
+  })
+
+  it('tells the customer on their page what cancelling means for a series', async () => {
+    const { anonymous, requests, mailDeps } = await booked()
+    const page = async (n: number) =>
+      (await anonymous(new URL(customerUrl(requests.requests[n]!, mailDeps)).pathname)).text()
+    expect(await page(0)).toContain('Sagst du jetzt ab, verfällt er')
+    const later = await page(1)
+    expect(later).toContain('Dieser Termin gehört zur Serie A-TEST1 (total CHF 420.00')
+    expect(later).toContain('Sagst du bis Mittwoch, 9. Dezember 2026, 10:00 Uhr ab')
+    expect(later).toContain('Wir holen ihn zu einer anderen Zeit nach')
+  })
+
+  it('makes up for an appointment the operator cancels, whenever she does', async () => {
+    const { get, deps, requests, delivered, ledger } = await booked()
+    await cancelRequest(deps, { ...id(1), by: 'operator' })
+    expect(requests.requests[0]).toMatchObject({ status: 'cancelled', cancellationFee: false })
+    expect(ledger.claims.get('tenant-1:request-1')?.status).toBe('open')
+    const [toCustomer] = await delivered()
+    expect(toCustomer!.text).toContain('Der Termin geht nicht verloren')
+    expect(await (await get('/admin/requests')).text()).toContain('Nachzuholen (1)')
   })
 })
 

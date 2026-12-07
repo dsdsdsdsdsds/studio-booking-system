@@ -5,7 +5,7 @@ import { html } from 'hono/html'
 import { DEFAULT_LOCALE, localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import { verifyCustomerToken } from '../links/tokens'
-import { mailContext } from '../mail/delivery'
+import { mailContext, paymentOf } from '../mail/delivery'
 import { formatAppointment, formatDeadline, formatMoney } from '../mail/format'
 import type { MailContext, MailSettings } from '../mail/templates'
 import type { RequestStatus } from '../requests/repository'
@@ -56,6 +56,13 @@ interface PageTexts {
   cancelMessage: string
   cancel: string
   feeDue: (amount: string) => string
+  series: {
+    note: (reference: string, total: string) => string
+    cancelInTime: (until: string) => string
+    cancelLate: (days: number) => string
+    forfeited: string
+    makeUp: string
+  }
   invalidTitle: string
   invalidText: string
 }
@@ -111,6 +118,16 @@ const TEXTS: Record<Locale, PageTexts> = {
     cancelMessage: 'Message (optional)',
     cancel: 'Cancel appointment',
     feeDue: (amount) => `Cancelled too late: the full amount of ${amount} remains due.`,
+    series: {
+      note: (reference, total) =>
+        `This appointment belongs to series ${reference} (${total} in total, one invoice). The series is binding and is not refunded.`,
+      cancelInTime: (until) =>
+        `If you cancel until ${until}, the appointment is not lost: we will find another time for it. Nothing is refunded.`,
+      cancelLate: (days) =>
+        `It is less than ${days} days until the appointment: if you cancel now, it is forfeited and cannot be made up for.`,
+      forfeited: 'Cancelled too late: the appointment is forfeited.',
+      makeUp: 'Cancelled: we will find another time for this appointment.',
+    },
     invoiceTitle: 'Invoice with your address',
     invoiceHint:
       'Do you need an invoice that shows your address, for example for your health insurance? Enter it here and you will receive the invoice again by e-mail.',
@@ -182,6 +199,16 @@ const TEXTS: Record<Locale, PageTexts> = {
     cancelMessage: 'Nachricht (optional)',
     cancel: 'Termin absagen',
     feeDue: (amount) => `Zu spät abgesagt: Der volle Betrag von ${amount} bleibt geschuldet.`,
+    series: {
+      note: (reference, total) =>
+        `Dieser Termin gehört zur Serie ${reference} (total ${total}, eine Rechnung). Die Serie ist verbindlich und wird nicht zurückerstattet.`,
+      cancelInTime: (until) =>
+        `Sagst du bis ${until} ab, geht der Termin nicht verloren: Wir holen ihn zu einer anderen Zeit nach. Zurückerstattet wird nichts.`,
+      cancelLate: (days) =>
+        `Bis zum Termin sind es weniger als ${days} Tage: Sagst du jetzt ab, verfällt er und kann nicht nachgeholt werden.`,
+      forfeited: 'Zu spät abgesagt: Der Termin verfällt.',
+      makeUp: 'Abgesagt: Wir holen diesen Termin zu einer anderen Zeit nach.',
+    },
     invoiceTitle: 'Rechnung mit deiner Adresse',
     invoiceHint:
       'Brauchst du eine Rechnung mit deiner Adresse, zum Beispiel für die Krankenkasse? Trag sie hier ein, dann erhältst du die Rechnung nochmals per E-Mail.',
@@ -217,6 +244,12 @@ function customerPage(
   const t = TEXTS[locale]
   const amount = formatMoney(request.amountRappen, request.currency)
   const terms = cancellationTerms(request, config, now)
+  // Part of a series: billed as a whole, a cancelled appointment is made up for.
+  const lead =
+    request.seriesId === null
+      ? null
+      : ((context.series ?? []).find((r) => r.id === request.seriesId) ?? request)
+  const wasAppointment = context.previousStatus === 'confirmed'
   const area = (at: MailContext['location'], room: MailContext['studio']) =>
     room?.areaDescription
       ? `${at.name} (${localized(room.areaDescription, room.areaDescriptionI18n, locale)})`
@@ -253,9 +286,30 @@ function customerPage(
         ${row(t.labels.answerBy, request.status === 'requested' && !overdue ? deadline : null)}
       </dl>
       ${
-        request.status === 'cancelled' && request.cancellationFee
-          ? html`<p class="notice">${t.feeDue(amount)}</p>`
+        lead
+          ? html`<p class="muted">
+              ${t.series.note(
+                lead.reference,
+                formatMoney(
+                  (context.series ?? [])
+                    .filter((r) => !r.seriesReplacement)
+                    .reduce((sum, r) => sum + r.amountRappen, 0),
+                  request.currency,
+                ),
+              )}
+            </p>`
           : ''
+      }
+      ${
+        request.status !== 'cancelled'
+          ? ''
+          : lead && wasAppointment
+            ? html`<p class="notice">
+                ${request.cancellationFee ? t.series.forfeited : t.series.makeUp}
+              </p>`
+            : request.cancellationFee
+              ? html`<p class="notice">${t.feeDue(amount)}</p>`
+              : ''
       }
       ${
         request.status === 'alternative_proposed' && !overdue
@@ -302,9 +356,15 @@ function customerPage(
                 <input type="hidden" name="action" value="cancel" />
                 <p class="${terms.free ? '' : 'notice error'}">
                   ${
-                    terms.free
-                      ? t.cancelFree(formatDeadline(terms.freeUntil, location.timezone, locale))
-                      : t.cancelLate(config.freeCancellationHours, amount)
+                    terms.series
+                      ? terms.free
+                        ? t.series.cancelInTime(
+                            formatDeadline(terms.freeUntil, location.timezone, locale),
+                          )
+                        : t.series.cancelLate(config.seriesCancellationDays)
+                      : terms.free
+                        ? t.cancelFree(formatDeadline(terms.freeUntil, location.timezone, locale))
+                        : t.cancelLate(config.freeCancellationHours, amount)
                   }
                 </p>
                 ${messageField}
@@ -405,16 +465,10 @@ export function customerRoute(options: CustomerRouteOptions) {
         : failed
           ? html`<p class="notice error">${failed}</p>`
           : ''
-      const { config, request, offer, location } = context
+      const { config, request } = context
       const possible = await invoiceAvailable(options, request, config)
       const address = possible
-        ? await options.payment.billingAddress({
-            config,
-            request,
-            offer,
-            location,
-            now: options.now(),
-          })
+        ? await options.payment.billingAddress(paymentOf(context, options.now()))
         : null
       return respond(c, customerPage(context, options.now(), notice, { possible, address }))
     })

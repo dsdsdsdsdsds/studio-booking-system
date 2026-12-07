@@ -11,6 +11,44 @@ export interface PaymentContext {
   offer: OfferConfig
   location: LocationConfig
   now: EpochMs
+  /**
+   * If the request belongs to a series: all its requests. A series is billed once, as a whole;
+   * appointments booked later to make up for a cancelled one are not billed again.
+   */
+  series?: RequestRecord[]
+}
+
+/** What one invoice covers: a single request, or the appointments a series was booked with. */
+export interface Billed {
+  /** The id the claim is kept under: the request itself, or the first request of its series. */
+  claimId: string
+  /** Number of the invoice: the request number, for a series that of its first request. */
+  reference: string
+  amountRappen: number
+  currency: string
+  items: RequestRecord[]
+}
+
+export function billed(context: Pick<PaymentContext, 'request' | 'series'>): Billed {
+  const { request, series } = context
+  if (request.seriesId === null) {
+    return {
+      claimId: request.id,
+      reference: request.reference,
+      amountRappen: request.amountRappen,
+      currency: request.currency,
+      items: [request],
+    }
+  }
+  const items = (series ?? [request]).filter((r) => !r.seriesReplacement)
+  return {
+    claimId: request.seriesId,
+    reference:
+      (series ?? []).find((r) => r.id === request.seriesId)?.reference ?? request.reference,
+    amountRappen: items.reduce((sum, r) => sum + r.amountRappen, 0),
+    currency: request.currency,
+    items,
+  }
 }
 
 /** Address the customer wants on the invoice. */

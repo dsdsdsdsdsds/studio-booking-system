@@ -151,6 +151,8 @@ const en = {
     requestExpiryHours: 'Answer deadline for requests (hours)',
     expiryReminderHours: 'Reminder before a request expires (hours, 0 = none)',
     freeCancellationHours: 'Free cancellation until (hours before the appointment)',
+    seriesCancellationDays:
+      'Series: an appointment is made up for if cancelled at least (days before it)',
   },
   payment: {
     title: 'Payment',
@@ -306,6 +308,7 @@ const de: typeof en = {
     requestExpiryHours: 'Antwortfrist für Anfragen (Stunden)',
     expiryReminderHours: 'Erinnerung, bevor eine Anfrage verfällt (Stunden, 0 = keine)',
     freeCancellationHours: 'Kostenlose Absage bis (Stunden vor dem Termin)',
+    seriesCancellationDays: 'Serie: Ein Termin wird nachgeholt bei Absage mindestens (Tage vorher)',
   },
   payment: {
     title: 'Bezahlung',
@@ -586,7 +589,8 @@ function settingsPage(
       ${field('travelBufferMinutes', t.rules.travelBufferMinutes)}
       ${field('requestExpiryHours', t.rules.requestExpiryHours)}
       ${field('expiryReminderHours', t.rules.expiryReminderHours)}
-      ${field('freeCancellationHours', t.rules.freeCancellationHours)} ${submit('rules')}
+      ${field('freeCancellationHours', t.rules.freeCancellationHours)}
+      ${field('seriesCancellationDays', t.rules.seriesCancellationDays)} ${submit('rules')}
     </form>`
 }
 
@@ -954,7 +958,6 @@ export function adminRoute(options: AdminRouteOptions) {
       load,
       page: (c, locale, title, body, status) =>
         respond(c, frame(TEXTS[locale], locale, title, body), status),
-      formValues,
     }),
   )
   // How many confirmed appointments still lie ahead in a studio or room (warning before removal).

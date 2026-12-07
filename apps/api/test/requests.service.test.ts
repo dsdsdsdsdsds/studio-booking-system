@@ -82,6 +82,8 @@ describe('submitRequest', () => {
         currency: 'CHF',
         cancelledBy: null,
         cancellationFee: false,
+        seriesId: null,
+        seriesReplacement: false,
         createdAt: NOW,
       },
     ])

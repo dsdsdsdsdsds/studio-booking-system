@@ -148,6 +148,13 @@
       "when": 1796656990627,
       "tag": "0020_nervous_vulture",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796659656506,
+      "tag": "0021_salty_tusk",
+      "breakpoints": true
     }
   ]
 }

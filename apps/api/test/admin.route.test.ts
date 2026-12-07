@@ -27,6 +27,7 @@ function storedSettings(overrides: Partial<AdminSettings> = {}): AdminSettings {
     requestExpiryHours: 24,
     expiryReminderHours: 4,
     freeCancellationHours: 24,
+    seriesCancellationDays: 7,
     calendarFeedId: null,
     ...overrides,
   }
@@ -374,6 +375,7 @@ describe('settings', () => {
       requestExpiryHours: '24',
       expiryReminderHours: '6',
       freeCancellationHours: '48',
+      seriesCancellationDays: '10',
     }
     expect((await post('/admin/settings', rules)).status).toBe(303)
     expect(admin.settings).toMatchObject({
@@ -385,6 +387,7 @@ describe('settings', () => {
       travelBufferMinutes: 90,
       expiryReminderHours: 6,
       freeCancellationHours: 48,
+      seriesCancellationDays: 10,
     })
 
     const late = await post('/admin/settings', { ...rules, expiryReminderHours: '24' })

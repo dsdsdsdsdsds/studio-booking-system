@@ -1,7 +1,9 @@
 import { DAY, HOUR, MINUTE } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import { signCustomerToken, signManageToken } from '../links/tokens'
+import type { PaymentContext } from '../payment/method'
 import type { MailKind, RequestRecord, RequestsRepository } from '../requests/repository'
+import { loadSeries } from '../requests/series'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import type { Mailer } from './mailer'
 import type { MailOutbox } from './outbox'
@@ -69,6 +71,7 @@ export async function mailContext(
   const offer = config.offers.find((o) => o.id === request.offerId)
   if (!location || !offer) return null
   const lastChange = await deps.requests.lastStatusChange(config.tenantId, request.id)
+  const series = await loadSeries(deps.requests, request)
   const proposals =
     request.status === 'alternative_proposed'
       ? await deps.requests.listProposals(config.tenantId, request.id)
@@ -79,6 +82,9 @@ export async function mailContext(
     location,
     offer,
     studio: location.studios.find((s) => s.id === request.studioId) ?? null,
+    series,
+    seriesUrls: Object.fromEntries((series ?? []).map((r) => [r.id, customerUrl(r, deps)])),
+    seriesManageUrls: Object.fromEntries((series ?? []).map((r) => [r.id, manageUrl(r, deps)])),
     note: lastChange?.note ?? null,
     previousStatus: lastChange?.fromStatus ?? null,
     proposals: proposals.flatMap((proposal) => {
@@ -96,10 +102,23 @@ export async function mailContext(
     settings: deps.mail,
     manageUrl: manageUrl(request, deps),
     customerUrl: customerUrl(request, deps),
-    paymentState: await deps.payment.state({ config, request, offer, location, now: deps.now() }),
+    paymentState: await deps.payment.state({
+      config,
+      request,
+      offer,
+      location,
+      now: deps.now(),
+      ...(series ? { series } : {}),
+    }),
     payment: null,
     invoice: null,
   }
+}
+
+/** The request of a page or an e-mail as the payment part needs it. */
+export function paymentOf(context: MailContext, now: EpochMs): PaymentContext {
+  const { config, request, offer, location, series } = context
+  return { config, request, offer, location, now, ...(series ? { series } : {}) }
 }
 
 /**
@@ -112,10 +131,12 @@ async function withPayment(
   context: MailContext,
   kind: MailKind,
 ): Promise<MailContext> {
-  const { request, config, offer, location } = context
-  const payment = { config, request, offer, location, now: deps.now() }
+  const { request } = context
+  const payment = paymentOf(context, deps.now())
   try {
-    if (kind === 'request_confirmed_customer') {
+    // An appointment booked into an existing series is not billed again.
+    const first = kind === 'request_confirmed_customer' && request.seriesId === null
+    if (first || kind === 'series_confirmed_customer') {
       return { ...context, payment: await deps.payment.instructions(payment) }
     }
     if (kind === 'invoice_customer') {

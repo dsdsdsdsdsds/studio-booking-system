@@ -15,6 +15,8 @@ export interface AdminSettings {
   requestExpiryHours: number
   expiryReminderHours: number
   freeCancellationHours: number
+  /** An appointment of a series is made up for if cancelled this many days before it. */
+  seriesCancellationDays: number
   /** Names the current link of the appointments feed; `null` = switched off. */
   calendarFeedId: string | null
 }

@@ -10,8 +10,9 @@ import { formatAppointment, formatDeadline, formatMoney } from '../mail/format'
 import type { MailSettings } from '../mail/templates'
 import type { PaymentState, Payments } from '../payment/payments'
 import type { RequestRecord, RequestsRepository } from '../requests/repository'
+import { appointmentsToMakeUp, loadSeries } from '../requests/series'
 import type { TenantConfig } from '../slots/repository'
-import { bookingTitle } from './admin-booking'
+import { bookingTitle, makeUpPath } from './admin-booking'
 import { feedUrl } from './feed'
 import type { Page } from './pages'
 
@@ -38,11 +39,18 @@ const en = {
   upcoming: 'Upcoming appointments',
   upcomingNone: 'No confirmed appointments ahead.',
   unpaid: 'Still to be paid',
+  makeUp: 'To be made up for',
+  makeUpCount: (count: number) =>
+    count === 1 ? '1 appointment of the series' : `${count} appointments of the series`,
+  bookMakeUp: 'Book a make-up appointment',
+  series: (reference: string) => `Series ${reference}`,
   answerBy: (deadline: string) => `Answer by ${deadline}`,
   overdue: 'Deadline passed – expires shortly',
   customerBy: (deadline: string) => `Customer can answer until ${deadline}`,
   payment: { open: 'not paid yet', paid: 'paid', via_studio: 'paid through the studio' },
   cancelledLate: 'cancelled too late',
+  cancelled: 'cancelled',
+  partOfSeries: 'part of a series (paid as a whole)',
   anonymous: 'Name removed',
   minutes: 'min',
   open: 'Open',
@@ -73,11 +81,17 @@ const de: typeof en = {
   upcoming: 'Kommende Termine',
   upcomingNone: 'Keine bestätigten Termine in Sicht.',
   unpaid: 'Noch nicht bezahlt',
+  makeUp: 'Nachzuholen',
+  makeUpCount: (count) => (count === 1 ? '1 Termin der Serie' : `${count} Termine der Serie`),
+  bookMakeUp: 'Ersatztermin buchen',
+  series: (reference) => `Serie ${reference}`,
   answerBy: (deadline) => `Antwort bis ${deadline}`,
   overdue: 'Frist abgelaufen – verfällt in Kürze',
   customerBy: (deadline) => `Kunde kann bis ${deadline} antworten`,
   payment: { open: 'noch nicht bezahlt', paid: 'bezahlt', via_studio: 'Bezahlung über das Studio' },
   cancelledLate: 'zu spät abgesagt',
+  cancelled: 'abgesagt',
+  partOfSeries: 'Teil einer Serie (wird als Ganzes bezahlt)',
   anonymous: 'Name entfernt',
   minutes: 'Min.',
   open: 'Öffnen',
@@ -138,7 +152,18 @@ export function requestsOverviewRoutes(deps: RequestsOverviewDeps) {
       const offer = config.offers.find((o) => o.id === request.offerId)
       const location = config.locations.find((l) => l.id === request.locationId)
       if (offer && location) {
-        states.set(request.id, await deps.payment.state({ config, request, offer, location, now }))
+        const series = await loadSeries(deps.requests, request)
+        states.set(
+          request.id,
+          await deps.payment.state({
+            config,
+            request,
+            offer,
+            location,
+            now,
+            ...(series ? { series } : {}),
+          }),
+        )
       }
     }
 
@@ -149,6 +174,15 @@ export function requestsOverviewRoutes(deps: RequestsOverviewDeps) {
     const upcoming = all.filter((r) => r.status === 'confirmed' && r.endsAt > now)
     // Past appointments and late cancellations whose payment is still open.
     const unpaid = all.filter((r) => !upcoming.includes(r) && states.get(r.id) === 'open')
+
+    // Appointments of series that were cancelled in time and not booked anew yet.
+    const owedAppointments: { seriesId: string; lead: RequestRecord; count: number }[] = []
+    for (const seriesId of await deps.requests.seriesWithCancellations(config.tenantId)) {
+      const series = await deps.requests.listSeries(config.tenantId, seriesId)
+      const count = appointmentsToMakeUp(series)
+      const lead = series.find((r) => r.id === seriesId) ?? series[0]
+      if (count > 0 && lead) owedAppointments.push({ seriesId, lead, count })
+    }
 
     const card = (request: RequestRecord, note: string | null): Page => {
       const offer = config.offers.find((o) => o.id === request.offerId)
@@ -169,8 +203,15 @@ export function requestsOverviewRoutes(deps: RequestsOverviewDeps) {
     }
     const paymentNote = (request: RequestRecord): string | null => {
       const state = states.get(request.id)
-      const late = request.status === 'cancelled' ? `${t.cancelledLate}, ` : ''
-      return state && state !== 'none' ? `${late}${t.payment[state]}` : null
+      // A series is paid as a whole, so its first request can be listed although cancelled.
+      const notes = [
+        ...(request.seriesId !== null ? [t.partOfSeries] : []),
+        ...(request.status === 'cancelled'
+          ? [request.cancellationFee ? t.cancelledLate : t.cancelled]
+          : []),
+        ...(state && state !== 'none' ? [t.payment[state]] : []),
+      ]
+      return notes.length > 0 ? notes.join(', ') : null
     }
     const deadline = (request: RequestRecord, text: (deadline: string) => string) => {
       if (request.expiresAt === null) return null
@@ -202,6 +243,22 @@ export function requestsOverviewRoutes(deps: RequestsOverviewDeps) {
           proposed.length > 0
             ? html`<h2>${t.proposed} (${proposed.length})</h2>
                 ${proposed.map((r) => card(r, deadline(r, t.customerBy)))}`
+            : ''
+        }
+        ${
+          owedAppointments.length > 0
+            ? html`<h2>${t.makeUp} (${owedAppointments.length})</h2>
+                ${owedAppointments.map(
+                  ({ seriesId, lead, count }) =>
+                    html`<div class="card">
+                      <strong>${lead.customerName ?? t.anonymous}</strong> ·
+                      ${t.series(lead.reference)}<br />
+                      ${t.makeUpCount(count)}
+                      <div class="actions">
+                        <a href="${makeUpPath(seriesId)}">${t.bookMakeUp}</a>
+                      </div>
+                    </div>`,
+                )}`
             : ''
         }
         <h2>${t.upcoming} (${upcoming.length})</h2>

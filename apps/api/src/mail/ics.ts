@@ -39,6 +39,11 @@ export function buildCalendarEntry(entry: CalendarEntry): string {
   return `${toCalendar([toEvent(entry)]).toString()}\r\n`
 }
 
+/** Several calendar entries in one file, e.g. all appointments of a series. */
+export function buildCalendarEntries(entries: CalendarEntry[]): string {
+  return `${toCalendar(entries.map(toEvent)).toString()}\r\n`
+}
+
 /** A whole calendar to subscribe to: one entry per appointment, under a name of its own. */
 export function buildCalendarFeed(name: string, entries: CalendarEntry[]): string {
   const calendar = toCalendar(entries.map(toEvent))
