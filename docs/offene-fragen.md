@@ -262,8 +262,8 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       (`OPERATOR_EMAIL`), gilt 15 Minuten und funktioniert einmal; danach bleibt sie 7 Tage auf
       diesem Gerät angemeldet. Wer Zugriff auf dieses Postfach hat, kann also die Einstellungen
       ändern – **auch die IBAN auf den Rechnungen.** Das Postfach sollte mit einer
-      Zwei-Faktor-Anmeldung geschützt sein. Ist das so in Ordnung, oder soll zusätzlich ein
-      Passwort verlangt werden?
+      Zwei-Faktor-Anmeldung geschützt sein. **Entscheid 2026-12-07:** vorerst so belassen;
+      ein zusätzliches Passwort ist vorgemerkt (noch nicht gebaut).
     - **Einstellbar:** Sprache, Links zu AGB und Datenschutz, Zahlungsempfänger und MWST, Regeln
       (Verfügbarkeitsmodus, Vorlauf, Horizont, Reisezeit, Antwortfrist, Erinnerung,
       Stornofrist), Kalender (hinzufügen, ändern, entfernen, «Jetzt lesen», Stand der letzten
