@@ -89,6 +89,8 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     OpenAPI-3.1-Beschreibung der drei öffentlichen Aufrufe und Kurzanleitung für KI-Assistenten.
     `test/openapi.test.ts` prüft echte Antworten gegen die Schemas (`additionalProperties: false`):
     **neues Feld in einer öffentlichen Antwort ⇒ in `openapi.ts` nachtragen**, sonst rot.
+    Der Spamschutz (Feld `website`) wird dort **nie** beschrieben; ein Test stellt das sicher.
+    Assistenten melden sich mit `submittedBy: "assistant"` (`requests.submitted_by`, eigene Angabe).
     `GET|POST /a/:token` (`actions.ts`): Seite der Betreiberin zum Bestätigen, Ablehnen und
     «bezahlt» Markieren. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
     (POST, danach Redirect). Seite mit `no-store`, `no-referrer`, strikter CSP, ohne CORS.
@@ -226,10 +228,12 @@ Kalender.
   inkl. E-Mails. Einstellungen und Übersetzungen sind vorerst nur in der DB änderbar.
 - OpenAPI-Beschreibung und `llms.txt` für Programme und KI-Assistenten; `429` trägt neu
   `Retry-After`. Nicht mit einem echten Assistenten ausprobiert.
+  Herkunft der Anfrage (`submitted_by`, Migration `0007_peaceful_wolf_cub.sql`) wird der
+  Betreiberin angezeigt.
 - Noch nicht gebaut: Alternative vorschlagen (A2/A3), Storno, Zahlungsinformationen/QR-Rechnung in
   der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 230, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 234, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

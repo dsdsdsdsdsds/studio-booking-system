@@ -164,15 +164,24 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 30. **KI-Assistenten als Kunden:** ausdrücklich unterstützt (Entscheid 2026-12-07). Ein Assistent
     kann im Auftrag eines Kunden anfragen – über das Formular (beschriftete Standardfelder, kein
     Captcha) oder direkt über die API. Dafür gibt es `GET /v1/openapi.json` (OpenAPI 3.1) und
-    `GET /llms.txt` (Kurzanleitung mit Regeln). Bekannte Grenzen:
-    - Rate-Limit und verstecktes Spamschutz-Feld unterscheiden nicht zwischen Assistent und
-      Spam. Füllt ein Assistent das versteckte Feld aus, wird die Anfrage stillschweigend
-      verworfen; darum ist es im Formular mit «Leave this field empty» beschriftet und in der
-      Beschreibung ausdrücklich verboten.
-    - Die Einwilligung gibt der Assistent im Namen des Kunden; die Beschreibung verlangt, dass
-      er sie nur mit dessen Zustimmung sendet. Prüfen lässt sich das nicht.
-    - Eine Anfrage verrät nicht, ob sie von einem Assistenten stammt. Offen: Soll das abgefragt
-      und der Betreiberin angezeigt werden?
+    `GET /llms.txt` (Kurzanleitung mit Regeln).
+    - **Herkunft:** Ein Assistent gibt sich mit `submittedBy: "assistant"` zu erkennen
+      (`requests.submitted_by`); die Betreiberin sieht das in der Benachrichtigung und auf ihrer
+      Seite. Es ist eine eigene Angabe des Absenders und nicht prüfbar.
+    - **Spamschutz bleibt unbeschrieben:** Die öffentlichen Beschreibungen sagen nichts darüber,
+      wie der Spamschutz funktioniert (ein Test stellt das sicher). Ein Programm, das sich an die
+      Beschreibung hält, sendet das versteckte Feld ohnehin nicht.
+    - **Schwäche des Spamschutzes:** Das versteckte Feld hält nur einfache Bots auf, die blind
+      alle Felder ausfüllen. Wer die API direkt anspricht, umgeht es – mit oder ohne Anleitung.
+      Wirksam bleiben Rate-Limit und die manuelle Bestätigung. Im Formular ist das Feld mit
+      «Leave this field empty» beschriftet, damit ein Assistent, der den Seitencode liest, nicht
+      hineinfällt; das verrät es auch einem Bot, der Beschriftungen auswertet. Offen: so lassen
+      oder neutral beschriften?
+    - **Missbrauch der Eingangsbestätigung:** Jede Anfrage löst eine E-Mail an die angegebene
+      Adresse aus. Jemand kann so fremden Adressen unerwünschte E-Mails schicken lassen (höchstens
+      5 pro 10 Minuten je Absender). Offen: stärkerer Schutz vor dem Start (z. B. unsichtbare
+      Prüfung wie Cloudflare Turnstile, oder Bestätigungslink, bevor die Anfrage zählt)?
+    - Die Einwilligung gibt der Assistent im Namen des Kunden; prüfen lässt sich das nicht.
     - Mit einem echten Assistenten ist das noch nicht ausprobiert.
 
 ## Annahmen im Formular

@@ -127,7 +127,10 @@ den Rechner.
   Aufrufe: Angebote und Standorte, freie Zeiten, Anfrage senden.
 - `GET /llms.txt` – dasselbe als kurze Anleitung in Klartext, mit den Regeln für Assistenten, die
   im Auftrag eines Kunden anfragen (echte Kontaktdaten, Einwilligung nur mit Zustimmung der
-  Person, Feld `website` nie senden, bei `429` die Zeit aus `Retry-After` abwarten).
+  Person, sich mit `submittedBy: "assistant"` zu erkennen geben, bei `429` die Zeit aus
+  `Retry-After` abwarten).
+
+Wie der Spamschutz funktioniert, steht bewusst in keiner der beiden Beschreibungen.
 
 Die Seiten der Betreiberin sind darin bewusst nicht beschrieben.
 
