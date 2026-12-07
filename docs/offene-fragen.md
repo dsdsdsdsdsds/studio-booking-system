@@ -118,11 +118,11 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     - Noch offen: Auskunfts- und Löschbegehren einzelner Kunden vor Ablauf der Frist (heute nur
       von Hand in der DB); stornierte Termine mit noch geschuldetem Betrag (kommt mit dem Storno).
 
-24. **Texte und Anrede:** entschieden (2026-12-07): Du-Form, in E-Mails und im Formular;
-    Ich-Perspektive der Betreiberin, unterschrieben mit dem Namen des Mandanten. Die Texte stehen
-    im Code (`apps/api/src/mail/templates.ts`, `packages/widget/src/BookingWidget.vue`), nicht in
-    pflegbaren Vorlagen, wie es das Pflichtenheft (Abschnitt 10) vorsieht – kommt mit einer
-    Oberfläche. Bitte die Texte einmal durchlesen.
+24. **Texte und Anrede:** entschieden (2026-12-07): im Deutschen Du-Form, in E-Mails und im
+    Formular; Ich-Perspektive der Betreiberin, unterschrieben mit dem Namen des Mandanten. Die
+    Texte stehen je Sprache in Wörterbüchern im Code, nicht in pflegbaren Vorlagen, wie es das
+    Pflichtenheft (Abschnitt 10) vorsieht – kommt mit einer Oberfläche. Bitte die deutschen und
+    englischen Texte einmal durchlesen.
 25. **Lücken gegenüber dem Pflichtenheft bei den E-Mails:**
     - Zusage ohne Storno-Link und ohne Zahlungsinformationen: Der Text sagt «Für eine Absage
       antworten Sie bitte auf diese E-Mail» und «Die Zahlungsinformationen erhalten Sie separat»
@@ -140,16 +140,40 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     benachrichtigt (wie bei Sync-Fehlern, Abschnitt 12 «Betrieb»). Ist ihre eigene
     Benachrichtigung betroffen, erfährt sie von der Anfrage nichts.
 
-28. **Formular – offen:**
-    - Einbau in die bestehende Webseite (K9): Das Formular ist eine Vue-Komponente; die Variante
-      als Web Component für fremde Seiten fehlt noch. Welche Technik hat die Webseite?
-    - Adressen der Datenschutzerklärung und der AGB/Stornobedingungen (K6) – ohne sie zeigt das
-      Formular die Einwilligung ohne Link.
-    - Mehrsprachigkeit (K10, «Kann») ist nicht umgesetzt; alles ist Deutsch.
-    - Farben: Standard ist ein dunkles Grün; anpassbar über CSS-Variablen der Seite.
+28. **Formular – Entscheide vom 2026-12-07:**
+    - **Webseite:** ziemlich sicher Nuxt (Vue). Das Formular ist eine Vue-Komponente und lässt
+      sich dort direkt einbauen; die Web-Component-Variante ist dafür nicht nötig. Noch nie in
+      einer Nuxt-Seite ausprobiert.
+    - **Links zu Datenschutz und AGB:** als Einstellung definierbar (`settings.privacy_url`,
+      `settings.terms_url`), umgesetzt. Die Oberfläche zum Bearbeiten fehlt noch.
+    - **Farben:** über CSS-Variablen der Webseite (`--booking-accent` u. a.), so bleibt das
+      Erscheinungsbild an einer Stelle. Eine Farbeinstellung in der Oberfläche wäre erst für
+      fremde Mandanten (SaaS) sinnvoll – offen, ob gewünscht.
+    - **Mehrsprachigkeit:** Pflicht (im Pflichtenheft K10 noch «Kann» – **Doc nicht angepasst**),
+      Englisch als Standard, Deutsch als erste Erweiterung. Umgesetzt in Formular, E-Mails und
+      Seiten der Betreiberin.
+29. **Sprachen – offen:**
+    - Sprache der Betreiberin: angenommen Deutsch (`settings.operator_locale = de` im Seed),
+      obwohl Englisch der Standard ist. Bitte bestätigen.
+    - Übersetzung der Angebote: «Einzelstunde» → «Private session» ist ein Platzhalter.
+      Lagebeschreibungen und Raumnamen der Studios brauchen ebenfalls englische Texte.
+    - Standortnamen (Zug, Zürich) sind nicht übersetzbar.
+    - Die Nachricht beim Ablehnen wird so weitergegeben, wie die Betreiberin sie schreibt – sie
+      sieht dafür auf ihrer Seite, in welcher Sprache der Kunde angefragt hat.
+    - Fehlermeldungen der API selbst sind englisch; das Formular zeigt eigene Texte.
+30. **KI-Assistenten als Kunden:** Ein Assistent kann im Auftrag eines Kunden anfragen – über das
+    Formular (beschriftete Standardfelder, kein Captcha) oder direkt über die API (drei Aufrufe,
+    JSON). Bekannte Grenzen: Das Rate-Limit und das versteckte Spamschutz-Feld unterscheiden
+    nicht zwischen Assistent und Spam; füllt ein Assistent das versteckte Feld aus, wird die
+    Anfrage stillschweigend verworfen (darum trägt es die Beschriftung «Leave this field
+    empty»). Es gibt noch keine maschinenlesbare Beschreibung der API (OpenAPI). Die
+    Einwilligung gibt der Assistent im Namen des Kunden. Offen: Soll das ausdrücklich unterstützt
+    werden (OpenAPI, eigener Hinweis für Assistenten)?
 
 ## Annahmen im Formular
 
+- **Sprache:** gibt die einbettende Seite vor; Englisch ohne Angabe. Wechselt die Seite die
+  Sprache, wechselt das Formular mit und lädt die übersetzten Namen neu.
 - **Drei Schritte:** Angebot und Standort (alle Standorte vorgewählt) → freie Zeiten → Angaben.
   Ein Klick auf eine Zeit führt direkt zu den Angaben.
 - **Freie Zeiten** je Tag, nächster Tag zuoberst (K3), innerhalb des Tages nach Ort gruppiert mit
@@ -161,6 +185,8 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 
 ## Annahmen bei den E-Mails
 
+- **Sprache:** E-Mails an den Kunden in der Sprache seines Formulars; die Benachrichtigung in
+  der Sprache der Betreiberin, mit Hinweis auf die Sprache des Kunden.
 - **Wer was erhält:** Kunde: Eingangsbestätigung, Zusage, Absage, «verfallen». Betreiberin:
   Benachrichtigung bei neuer Anfrage. Antworten gehen jeweils an die andere Seite (Reply-To).
 - **Vor der Zusage** nennt keine E-Mail an den Kunden Studio oder Adresse, nur Standort und Lage

@@ -121,6 +121,21 @@ Test-Posteingang. Die sechs auskommentierten Zeilen am Ende des E-Mail-Blocks in
 und die E-Mails unter http://localhost:8025 lesen – samt Link zum Bestätigen. Es verlässt nichts
 den Rechner.
 
+## Sprachen
+
+Formular, E-Mails und die Seiten der Betreiberin gibt es auf Englisch (Standard) und Deutsch.
+
+- **Formular:** Die einbettende Seite gibt die Sprache vor (`locale="de"`, auch `de-CH`); ohne
+  Angabe oder bei unbekannter Sprache gilt Englisch. In der Vorschau: `?lang=de`.
+- **E-Mails an Kunden** kommen in der Sprache, in der das Formular ausgefüllt wurde.
+- **Benachrichtigung und Seiten der Betreiberin:** `settings.operator_locale` (Seed: `de`).
+- **Übersetzbare Inhalte:** Namen der Angebote (`offers.name_i18n`) und Lagebeschreibungen
+  (`studios.area_description_i18n`), z. B. `{"en": "Private session"}`. Fehlt eine Übersetzung,
+  erscheint der Grundtext.
+- **Links zu Datenschutz und AGB:** `settings.privacy_url` und `settings.terms_url`.
+
+Diese Werte lassen sich vorerst nur direkt in der Datenbank setzen.
+
 ## E-Mails einrichten
 
 Jeder Statuswechsel löst eine E-Mail aus: Eingangsbestätigung an den Kunden und Benachrichtigung

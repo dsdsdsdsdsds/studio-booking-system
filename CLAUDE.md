@@ -69,16 +69,21 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     Bestätigen prüft nur eigene bestätigte Termine inkl. Reisezeit, **nicht** erneut die Kalender
     (die Betreiberin hat den Raum dann schon selbst gebucht).
   - `src/mail/` – E-Mails (Pflichtenheft Abschnitt 10), nur Text. `templates.ts`: alle Texte an
-    einer Stelle (Du-Form, Schweizer Schreibweise). `delivery.ts`: `deliverMail` arbeitet die
+    einer Stelle, je Sprache. `delivery.ts`: `deliverMail` arbeitet die
     Tabelle `mail_outbox` ab – eine Zeile entsteht in derselben Transaktion wie der Statuswechsel,
     der Text wird erst beim Versand aus den aktuellen Daten erzeugt (Outbox ohne Personendaten),
     Wiederholung mit wachsenden Pausen, Zustellung «mindestens einmal». `createMailPump` verhindert
     parallele Läufe. `mailer.ts`: `Mailer`-Interface, In-Memory (Tests), `LogMailer` (Entwicklung);
     `smtp.ts`: nodemailer. `ics.ts`: Kalendereintrag der Zusage (über ical.js).
+  - `src/i18n/locale.ts` – `Locale` (`en` | `de`), `resolveLocale` (`de-CH` → `de`, unbekannt →
+    `en`), `localized` für übersetzbare Daten (`offers.name_i18n`,
+    `studios.area_description_i18n`; Basistext ist Rückfall). Die Anfrage speichert die Sprache
+    des Kunden (`requests.locale`): seine E-Mails kommen in dieser Sprache; Benachrichtigung und
+    Seiten der Betreiberin in `settings.operator_locale`.
   - `src/links/tokens.ts` – HMAC-signierter Link je Anfrage für die Betreiberin
     (`v1.<Anfrage>.<Ablauf>.<Signatur>`, gültig bis 90 Tage nach dem Termin).
-  - `src/routes/` – dünne HTTP-Schicht. `GET /v1/config` (Standorte, Angebote, Antwortfrist für
-    das Formular), `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`,
+  - `src/routes/` – dünne HTTP-Schicht. `GET /v1/config` (Standorte, Angebote, Antwortfrist,
+    Links zu Datenschutz/AGB aus `settings`; `?locale=`), `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`,
     `POST /v1/requests` (Zod, Honeypot-Feld `website`, Rate-Limit je Client, Body max. 16 KB),
     `GET|POST /a/:token` (`actions.ts`): Seite der Betreiberin zum Bestätigen, Ablehnen und
     «bezahlt» Markieren. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
@@ -89,8 +94,9 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     Migrationen in `apps/api/drizzle/` (von `drizzle-kit generate` erzeugt, nie von Hand editieren).
 - `packages/widget` – Anfrageformular (Vue 3), später zusätzlich als Web Component (K9).
   - `BookingWidget.vue`: drei Schritte (Angebot/Standort → freie Zeiten je Tag und Ort → Angaben),
-    Du-Form, mobile first, erbt Schrift und Textfarbe der Seite, Farben über CSS-Variablen
-    (`--booking-accent` u. a.), keine feste Höhe. Props: `apiBaseUrl`, `privacyUrl`, `termsUrl`.
+    Texte aus `messages.ts` (Prop `locale`, Standard Englisch, zur Laufzeit umschaltbar), mobile first, erbt Schrift und Textfarbe der Seite, Farben über CSS-Variablen
+    (`--booking-accent` u. a.), keine feste Höhe. Props: `apiBaseUrl`, `locale`, optional
+    `privacyUrl`/`termsUrl` (sonst aus `settings`).
   - `api.ts` (Client für `/v1/config`, `/v1/slots`, `/v1/requests`), `format.ts`, `validation.ts`
     (gleiche Regeln wie die API). Zeiten kommen als Wandzeit von der API: **keine
     Zeitzonenrechnung im Browser**.
@@ -151,8 +157,14 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
 
 ## Konventionen
 
-- Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch; Dokumentation und Texte für
-  Kunden auf Deutsch in Schweizer Schreibweise («ss» statt «ß»).
+- Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch; Dokumentation (dieses Dokument,
+  README, `docs/`) auf Deutsch.
+- **Mehrsprachig, Englisch ist Standard**, Deutsch die erste Erweiterung (Entscheid 2026-12-07).
+  Kein sichtbarer Text steht fest im Code ausserhalb der Wörterbücher: Formular
+  `packages/widget/src/messages.ts`, E-Mails `apps/api/src/mail/templates.ts` (`TEXTS`), Seiten der
+  Betreiberin `apps/api/src/routes/actions.ts` (`TEXTS`). Neue Sprache = Eintrag in diesen dreien
+  plus `LOCALES` (API: `src/i18n/locale.ts`, Enum `locale` im Schema). Deutsch: Du-Form,
+  Schweizer Schreibweise («ss» statt «ß»). Jeder neue Text braucht beide Sprachen.
 - Prettier: keine Semikolons, einfache Anführungszeichen, 100 Zeichen. ESLint flat config.
   Husky + lint-staged formatieren beim Commit.
 - Geld in Rappen (Integer), Zeitpunkte als `timestamptz` bzw. Epoch-ms, nie lokale Zeit speichern.
@@ -203,10 +215,15 @@ Kalender.
   API und lokales Postgres durchgespielt, inkl. Absenden. E-Mail-Texte auf Du umgestellt.
   `docker-compose.yml` hat neu einen lokalen Test-Posteingang (Mailpit, Port 8025) – hier **nicht
   gestartet** (kein Docker-Daemon), der SMTP-Versand selbst ist geprüft.
+- Mehrsprachigkeit (Englisch Standard, Deutsch) in Formular, E-Mails und Seiten der Betreiberin;
+  Links zu Datenschutz/AGB als Einstellung (`settings.privacy_url`, `terms_url`), Migration
+  `0006_reflective_giant_girl.sql`. Der Seed setzt für diesen Mandanten `operator_locale = de`
+  und eine Platzhalter-Übersetzung «Private session». In beiden Sprachen im Browser durchgespielt
+  inkl. E-Mails. Einstellungen und Übersetzungen sind vorerst nur in der DB änderbar.
 - Noch nicht gebaut: Alternative vorschlagen (A2/A3), Storno, Zahlungsinformationen/QR-Rechnung in
-  der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Widget als Web
-  Component und Einbau in die Webseite, Mehrsprachigkeit (K10).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 212, widget 23).
+  der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
+  Nuxt-Webseite (dort noch nie ausprobiert), OpenAPI-Beschreibung, Oberfläche für Einstellungen.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 221, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -220,5 +237,5 @@ Kalender.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
 README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), Test mit echtem
-Mail-Anbieter, Widget in die Webseite einbauen (Web Component), Alternative vorschlagen, Storno, QR-Rechnung,
-Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–28).
+Mail-Anbieter, Widget in die Nuxt-Webseite einbauen, Alternative vorschlagen, Storno, QR-Rechnung,
+Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–30).
