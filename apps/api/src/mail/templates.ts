@@ -91,6 +91,9 @@ interface Texts {
     billedTo: string
     terms: string
     dueNow: string
+    paid: string
+    mailSubject: (reference: string) => string
+    mailIntro: string
     priceWithVat: (amount: string, rate: string, vat: string) => string
   }
   declined: { subject: (reference: string) => string; intro: string }
@@ -188,6 +191,9 @@ const TEXTS: Record<Locale, Texts> = {
       billedTo: 'Billed to',
       terms: 'Payment',
       dueNow: 'Due immediately',
+      paid: 'Paid',
+      mailSubject: (reference) => `Your invoice for request ${reference}`,
+      mailIntro: 'As requested, you will find the invoice with your address attached (PDF).',
       priceWithVat: (amount, rate, vat) => `${amount} incl. ${rate} % VAT (${vat})`,
     },
     declined: {
@@ -300,6 +306,9 @@ const TEXTS: Record<Locale, Texts> = {
       billedTo: 'Rechnung an',
       terms: 'Zahlung',
       dueNow: 'Sofort fällig',
+      paid: 'Bezahlt',
+      mailSubject: (reference) => `Deine Rechnung zur Anfrage ${reference}`,
+      mailIntro: 'Wie gewünscht findest du die Rechnung mit deiner Adresse im Anhang (PDF).',
       priceWithVat: (amount, rate, vat) => `${amount} inkl. ${rate} % MWST (${vat})`,
     },
     declined: {
@@ -549,21 +558,44 @@ function confirmed(context: MailContext): MailMessage | null {
 }
 
 /**
- * The QR-bill that belongs to the confirmation, in the customer's language – or `null` if the
- * studio charges, the payee is not set up or its account is not usable.
+ * The invoice with QR-bill for the customer, in their language – or `null` if the studio
+ * charges, the payee is not set up or its account is not usable. Once paid, it comes without
+ * the payment part.
  */
 export function confirmationBill(
   context: MailContext,
   now: number,
 ): { filename: string; document: QrBillDocument } | null {
   const { request, config, offer, location } = context
-  if (request.paymentStatus !== 'open' || !config.payee) return null
-  const data = qrBillData(config.payee, request)
+  if (request.paymentStatus === 'not_applicable' || !config.payee) return null
+  const billing = request.billingAddress
+  const data = qrBillData(
+    config.payee,
+    request,
+    billing && request.customerName
+      ? {
+          name: request.customerName.slice(0, 70),
+          address: billing.street,
+          zip: billing.postalCode,
+          city: billing.city,
+          country: billing.country,
+        }
+      : undefined,
+  )
   if (!data) return null
   const locale = request.locale
   const t = TEXTS[locale]
   const { payee } = config
   const price = formatMoney(request.amountRappen, request.currency)
+  const billedAddress = billing
+    ? [
+        billing.street,
+        (billing.country === 'CH' ? '' : billing.country + '-') +
+          billing.postalCode +
+          ' ' +
+          billing.city,
+      ]
+    : []
   return {
     filename: t.bill.filename(request.reference),
     document: {
@@ -601,13 +633,34 @@ export function confirmationBill(
         [t.labels.reference, request.reference],
         [t.bill.invoiceDate, formatDate(now, location.timezone, locale)],
         ...(request.customerName
-          ? [[t.bill.billedTo, request.customerName] as [string, string]]
+          ? [
+              [t.bill.billedTo, [request.customerName, ...billedAddress].join(', ')] as [
+                string,
+                string,
+              ],
+            ]
           : []),
-        [t.bill.terms, t.bill.dueNow],
+        [t.bill.terms, request.paymentStatus === 'paid' ? t.bill.paid : t.bill.dueNow],
       ],
+      paymentPart: request.paymentStatus === 'open',
       createdAt: new Date(now),
     },
   }
+}
+
+/** The invoice again, now with the address the customer entered on their page. */
+function invoice(context: MailContext): MailMessage | null {
+  const { request } = context
+  // Without the attachment there is nothing to send.
+  if (!context.bill) return null
+  const locale = request.locale
+  const t = TEXTS[locale]
+  return toCustomer(
+    context,
+    t.bill.mailSubject(request.reference),
+    lines(t.greeting(request.customerName), '', t.bill.mailIntro, signOff(context, locale)),
+    [context.bill],
+  )
 }
 
 function declined(context: MailContext): MailMessage | null {
@@ -800,5 +853,7 @@ export function renderMail(kind: MailKind, context: MailContext): MailMessage | 
       return cancelledForCustomer(context)
     case 'request_cancelled_operator':
       return cancelledForOperator(context)
+    case 'invoice_customer':
+      return invoice(context)
   }
 }

@@ -85,7 +85,9 @@ export function layout(locale: Locale, title: string, body: Page): Page {
             background: #fff;
             color: #1c1c1c;
           }
-          textarea {
+          textarea,
+          input[type='text'],
+          select {
             font: inherit;
             width: 100%;
             box-sizing: border-box;

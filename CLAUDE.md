@@ -88,6 +88,10 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     (`includedVat`). Die Rechnung ist sofort fällig (Entscheid 2026-12-07). `deliverMail` erzeugt das PDF direkt
     vor dem Versand der Zusage; scheitert das, geht die Zusage ohne Rechnung hinaus
     (`onBillFailure`, Warnung im Log). Texte dazu in `templates.ts` (`confirmationBill`).
+    Rechnung mit Adresse: `requestInvoice` (`requests/service.ts`) speichert die Adresse, die der
+    Kunde nach der Zusage auf seiner Seite einträgt (`requests.billing_*`), und verschickt die
+    Rechnung nochmals (`invoice_customer`); bezahlt ⇒ ohne Zahlteil. Das Formular fragt nie eine
+    Adresse ab (Entscheid 2026-12-07); die Aufbewahrung löscht sie mit den Kontaktdaten.
   - `src/i18n/locale.ts` – `Locale` (`en` | `de`), `resolveLocale` (`de-CH` → `de`, unbekannt →
     `en`), `localized` für übersetzbare Daten (`offers.name_i18n`,
     `studios.area_description_i18n`; Basistext ist Rückfall). Die Anfrage speichert die Sprache
@@ -254,7 +258,8 @@ Kalender.
   absagen – lief von Hand über HTTP gegen lokales Postgres inkl. E-Mails. Geld fliesst nie
   automatisch: geschuldete Beträge und Rückerstattungen werden nur angezeigt.
 - QR-Rechnung in der Zusage (Details oben; Migrationen `0009_icy_puma.sql`: `settings.payee_*`,
-  `0010_regular_red_ghost.sql`: MWST-Nummer und -Satz).
+  `0010_regular_red_ghost.sql`: MWST-Nummer und -Satz, `0011_colorful_mantis.sql`: Adresse des
+  Kunden für die Rechnung und E-Mail `invoice_customer`).
   Der Seed setzt keinen Empfänger, ohne ihn bleibt der Satz «Zahlungsinformationen separat».
   Geprüft von Hand: PDF in beiden Sprachen angesehen, QR-Code zurückgelesen (normale IBAN und
   QR-IBAN, Beispielkonten aus der SIX-Dokumentation), Empfänger aus lokalem Postgres geladen,
@@ -262,7 +267,7 @@ Kalender.
   Betreiberin zeigt die Zahlungsreferenz.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 293, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 308, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

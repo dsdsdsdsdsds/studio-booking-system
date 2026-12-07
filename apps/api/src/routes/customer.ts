@@ -12,8 +12,11 @@ import type { RequestStatus } from '../requests/repository'
 import {
   RequestError,
   acceptAlternative,
+  BILLING_COUNTRIES,
   cancelRequest,
   cancellationTerms,
+  invoiceAvailable,
+  requestInvoice,
 } from '../requests/service'
 import type { RequestErrorCode, RequestsServiceDeps } from '../requests/service'
 import { layout, respond, row } from './pages'
@@ -33,8 +36,13 @@ interface PageTexts {
   status: Record<RequestStatus, string>
   labels: Record<'status' | 'offer' | 'date' | 'place' | 'price' | 'answerBy', string>
   minutes: string
-  done: Record<'accepted' | 'cancelled' | 'withdrawn', string>
-  failed: Record<'slot_unavailable' | 'expired' | 'not_open' | 'other', string>
+  done: Record<'accepted' | 'cancelled' | 'withdrawn' | 'invoice', string>
+  failed: Record<'slot_unavailable' | 'expired' | 'not_open' | 'invalid_address' | 'other', string>
+  invoiceTitle: string
+  invoiceHint: string
+  invoiceFields: Record<'street' | 'postalCode' | 'city' | 'country', string>
+  countries: Record<(typeof BILLING_COUNTRIES)[number], string>
+  invoiceSend: string
   proposalsTitle: string
   proposalsHint: (deadline: string | null) => string
   choose: string
@@ -76,12 +84,14 @@ const TEXTS: Record<Locale, PageTexts> = {
         'Thank you. Your choice has been received; you will get the confirmation by e-mail as soon as the room is booked.',
       cancelled: 'The appointment is cancelled. You will receive a confirmation by e-mail.',
       withdrawn: 'The request has been withdrawn.',
+      invoice: 'The invoice is on its way to your e-mail address.',
     },
     failed: {
       slot_unavailable:
         'Unfortunately this time has just been taken. Please choose another one or make a new request.',
       expired: 'This is no longer possible: the deadline or the appointment has passed.',
       not_open: 'This is no longer possible: the request has been processed in the meantime.',
+      invalid_address: 'Please fill in street, postal code and town.',
       other: 'That did not work. Please try again.',
     },
     proposalsTitle: 'Proposed times',
@@ -100,6 +110,24 @@ const TEXTS: Record<Locale, PageTexts> = {
     cancelMessage: 'Message (optional)',
     cancel: 'Cancel appointment',
     feeDue: (amount) => `Cancelled too late: the full amount of ${amount} remains due.`,
+    invoiceTitle: 'Invoice with your address',
+    invoiceHint:
+      'Do you need an invoice that shows your address, for example for your health insurance? Enter it here and you will receive the invoice again by e-mail.',
+    invoiceFields: {
+      street: 'Street and number',
+      postalCode: 'Postal code',
+      city: 'Town',
+      country: 'Country',
+    },
+    countries: {
+      CH: 'Switzerland',
+      LI: 'Liechtenstein',
+      DE: 'Germany',
+      AT: 'Austria',
+      FR: 'France',
+      IT: 'Italy',
+    },
+    invoiceSend: 'Send invoice',
     invalidTitle: 'Invalid link',
     invalidText: 'This link is invalid or has expired.',
   },
@@ -127,12 +155,14 @@ const TEXTS: Record<Locale, PageTexts> = {
         'Danke. Deine Wahl ist eingegangen; die Bestätigung erhältst du per E-Mail, sobald der Raum gebucht ist.',
       cancelled: 'Der Termin ist storniert. Du erhältst eine Bestätigung per E-Mail.',
       withdrawn: 'Die Anfrage ist zurückgezogen.',
+      invoice: 'Die Rechnung ist unterwegs an deine E-Mail-Adresse.',
     },
     failed: {
       slot_unavailable:
         'Diese Zeit wurde leider gerade vergeben. Bitte wähle eine andere oder stelle eine neue Anfrage.',
       expired: 'Das ist nicht mehr möglich: Die Frist oder der Termin ist vorbei.',
       not_open: 'Das ist nicht mehr möglich: Die Anfrage wurde inzwischen bearbeitet.',
+      invalid_address: 'Bitte fülle Strasse, PLZ und Ort aus.',
       other: 'Das hat nicht geklappt. Bitte versuche es nochmals.',
     },
     proposalsTitle: 'Vorgeschlagene Zeiten',
@@ -151,6 +181,24 @@ const TEXTS: Record<Locale, PageTexts> = {
     cancelMessage: 'Nachricht (optional)',
     cancel: 'Termin absagen',
     feeDue: (amount) => `Zu spät abgesagt: Der volle Betrag von ${amount} bleibt geschuldet.`,
+    invoiceTitle: 'Rechnung mit deiner Adresse',
+    invoiceHint:
+      'Brauchst du eine Rechnung mit deiner Adresse, zum Beispiel für die Krankenkasse? Trag sie hier ein, dann erhältst du die Rechnung nochmals per E-Mail.',
+    invoiceFields: {
+      street: 'Strasse und Nummer',
+      postalCode: 'PLZ',
+      city: 'Ort',
+      country: 'Land',
+    },
+    countries: {
+      CH: 'Schweiz',
+      LI: 'Liechtenstein',
+      DE: 'Deutschland',
+      AT: 'Österreich',
+      FR: 'Frankreich',
+      IT: 'Italien',
+    },
+    invoiceSend: 'Rechnung senden',
     invalidTitle: 'Link ungültig',
     invalidText: 'Dieser Link ist ungültig oder abgelaufen.',
   },
@@ -174,6 +222,7 @@ function customerPage(context: MailContext, now: number, notice: Page | ''): Pag
   const deadline =
     request.expiresAt !== null ? formatDeadline(request.expiresAt, location.timezone, locale) : null
   const overdue = request.expiresAt !== null && request.expiresAt <= now
+  const billing = request.billingAddress
 
   const messageField = html`<label for="message">${t.cancelMessage}</label>
     <textarea id="message" name="message" rows="2" maxlength="1000"></textarea>`
@@ -255,6 +304,54 @@ function customerPage(context: MailContext, now: number, notice: Page | ''): Pag
                 <button type="submit" class="secondary">${t.cancel}</button>
               </form>`
           : ''
+      }
+      ${
+        invoiceAvailable(request, config)
+          ? html`<h2>${t.invoiceTitle}</h2>
+              <form method="post">
+                <input type="hidden" name="action" value="invoice" />
+                <p>${t.invoiceHint}</p>
+                <label for="street">${t.invoiceFields.street}</label>
+                <input
+                  type="text"
+                  id="street"
+                  name="street"
+                  maxlength="70"
+                  required
+                  autocomplete="street-address"
+                  value="${billing?.street ?? ''}"
+                />
+                <label for="postalCode">${t.invoiceFields.postalCode}</label>
+                <input
+                  type="text"
+                  id="postalCode"
+                  name="postalCode"
+                  maxlength="16"
+                  required
+                  autocomplete="postal-code"
+                  value="${billing?.postalCode ?? ''}"
+                />
+                <label for="city">${t.invoiceFields.city}</label>
+                <input
+                  type="text"
+                  id="city"
+                  name="city"
+                  maxlength="35"
+                  required
+                  autocomplete="address-level2"
+                  value="${billing?.city ?? ''}"
+                />
+                <label for="country">${t.invoiceFields.country}</label>
+                <select id="country" name="country">
+                  ${BILLING_COUNTRIES.map((code) =>
+                    code === (billing?.country ?? 'CH')
+                      ? html`<option value="${code}" selected>${t.countries[code]}</option>`
+                      : html`<option value="${code}">${t.countries[code]}</option>`,
+                  )}
+                </select>
+                <button type="submit">${t.invoiceSend}</button>
+              </form>`
+          : ''
       }`,
   )
 }
@@ -330,9 +427,31 @@ export function customerRoute(options: CustomerRouteOptions) {
             options.onMailQueued?.()
             return back(wasConfirmed ? 'done=cancelled' : 'done=withdrawn')
           }
+          if (form.action === 'invoice') {
+            const field = (name: string) => {
+              const value = form[name]
+              return typeof value === 'string' ? value : ''
+            }
+            await requestInvoice(options, {
+              ...input,
+              address: {
+                street: field('street'),
+                postalCode: field('postalCode'),
+                city: field('city'),
+                country: field('country'),
+              },
+            })
+            options.onMailQueued?.()
+            return back('done=invoice')
+          }
         } catch (error) {
           if (error instanceof RequestError) {
-            const known: RequestErrorCode[] = ['slot_unavailable', 'expired', 'not_open']
+            const known: RequestErrorCode[] = [
+              'slot_unavailable',
+              'expired',
+              'not_open',
+              'invalid_address',
+            ]
             return back(`failed=${known.includes(error.code) ? error.code : 'other'}`)
           }
           throw error

@@ -13,6 +13,7 @@ import type {
   RequestsRepository,
   RetentionResult,
   StatusChange,
+  BillingAddress,
 } from './repository'
 
 export interface RequestEventRecord {
@@ -151,6 +152,7 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
       personalDataRemovedAt: null,
       cancelledBy: null,
       cancellationFee: false,
+      billingAddress: null,
     }
     this.lastChange.set(stored.id, request.createdAt)
     this.requests.push(stored)
@@ -253,6 +255,24 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
     return { ...request }
   }
 
+  async setBillingAddress(
+    tenantId: string,
+    id: string,
+    address: BillingAddress,
+    at: EpochMs,
+    notify?: MailKind[],
+  ): Promise<RequestRecord | null> {
+    const request = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
+    const billed =
+      request?.status === 'confirmed' ||
+      (request?.status === 'cancelled' && request.cancellationFee)
+    if (!request || !billed || request.paymentStatus === 'not_applicable') return null
+    if (request.personalDataRemovedAt !== null) return null
+    request.billingAddress = { ...address }
+    this.enqueue(request, notify, at)
+    return { ...request }
+  }
+
   async removePersonalData(
     tenantId: string,
     cutoff: EpochMs,
@@ -280,6 +300,7 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
       request.customerEmail = null
       request.customerPhone = null
       request.message = null
+      request.billingAddress = null
       request.personalDataRemovedAt = now
     }
     return result

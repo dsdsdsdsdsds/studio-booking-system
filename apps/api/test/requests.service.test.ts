@@ -83,6 +83,7 @@ describe('submitRequest', () => {
         paymentStatus: 'open',
         cancelledBy: null,
         cancellationFee: false,
+        billingAddress: null,
         createdAt: NOW,
       },
     ])

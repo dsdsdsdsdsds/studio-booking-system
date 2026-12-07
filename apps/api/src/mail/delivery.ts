@@ -105,7 +105,8 @@ export async function mailContext(
 async function attachBill(deps: MailDeps, context: MailContext): Promise<MailContext> {
   const { request, config } = context
   // Nothing to pay here, or the payee is not set up yet.
-  if (request.paymentStatus !== 'open' || request.amountRappen <= 0 || !config.payee) return context
+  if (request.paymentStatus === 'not_applicable' || request.amountRappen <= 0 || !config.payee)
+    return context
   const bill = confirmationBill(context, deps.now())
   if (!bill) {
     deps.onBillFailure?.(request.reference)
@@ -154,7 +155,9 @@ export async function deliverMail(deps: MailDeps, tenantSlug: string): Promise<D
   for (const mail of await deps.outbox.listDue(config.tenantId, deps.now(), BATCH_SIZE)) {
     const loaded = await mailContext(deps, config, mail.requestId)
     const context =
-      loaded && mail.kind === 'request_confirmed_customer' ? await attachBill(deps, loaded) : loaded
+      loaded && (mail.kind === 'request_confirmed_customer' || mail.kind === 'invoice_customer')
+        ? await attachBill(deps, loaded)
+        : loaded
     const message = context ? renderMail(mail.kind, context) : null
     if (!message) {
       await deps.outbox.markFailed(config.tenantId, mail.id, 'NO_RECIPIENT', null)

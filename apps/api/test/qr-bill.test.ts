@@ -106,6 +106,7 @@ describe('QR-bill data', () => {
         title: 'QR-Rechnung',
         sender: ['Pilates Beispiel'],
         rows: [['Preis', 'CHF 120.00']],
+        paymentPart: true,
         createdAt: new Date(0),
       })
       expect(Buffer.from(pdf).subarray(0, 5).toString('latin1')).toBe('%PDF-')

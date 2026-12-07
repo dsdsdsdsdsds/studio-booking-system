@@ -25,6 +25,8 @@ export interface QrBillData {
   reference: string
   /** Shown to the payer and in the account statement: the request number. */
   message: string
+  /** Only if the customer gave an address for the invoice. */
+  debtor?: { name: string; address: string; zip: string; city: string; country: string }
 }
 
 export interface QrBillDocument {
@@ -35,6 +37,8 @@ export interface QrBillDocument {
   sender: string[]
   /** Label/value pairs describing what is being paid. */
   rows: [label: string, value: string][]
+  /** `false` for an invoice that is already paid: no payment part, so nobody pays twice. */
+  paymentPart: boolean
   createdAt: Date
 }
 
@@ -78,6 +82,7 @@ export function paymentReference(requestReference: string, iban: string): string
 export function qrBillData(
   payee: PayeeConfig | null,
   request: { reference: string; amountRappen: number; currency: string },
+  debtor?: QrBillData['debtor'],
 ): QrBillData | null {
   if (!payee) return null
   const account = compact(payee.iban)
@@ -100,6 +105,7 @@ export function qrBillData(
     amount: request.amountRappen / 100,
     reference,
     message: request.reference,
+    ...(debtor ? { debtor: { ...debtor, country: compact(debtor.country) } } : {}),
   }
 }
 
@@ -133,7 +139,7 @@ export function renderQrBill(document: QrBillDocument): Promise<Uint8Array> {
         pdf.font('Helvetica').text(value, 56 + labelWidth, y, { width: 360 })
         y = pdf.y + 4
       }
-      bill.attachTo(pdf)
+      if (document.paymentPart) bill.attachTo(pdf)
       pdf.end()
     } catch (error) {
       reject(error instanceof Error ? error : new Error('QR-bill could not be created'))

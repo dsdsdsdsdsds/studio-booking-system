@@ -55,6 +55,7 @@ export const mailKind = pgEnum('mail_kind', [
   'alternative_accepted_operator',
   'request_cancelled_customer',
   'request_cancelled_operator',
+  'invoice_customer',
 ])
 /** Languages of form, e-mails and operator pages (see `src/i18n/locale.ts`). */
 export const locale = pgEnum('locale', ['en', 'de'])
@@ -275,6 +276,12 @@ export const requests = pgTable(
     locale: locale('locale').notNull().default('en'),
     /** Self-declared and not verifiable; shown to the operator. */
     submittedBy: submitter('submitted_by').notNull().default('person'),
+    // Address for the invoice, entered by the customer after the confirmation if they want one
+    // (decision of 2026-12-07); removed together with the contact data.
+    billingStreet: text('billing_street'),
+    billingPostalCode: text('billing_postal_code'),
+    billingCity: text('billing_city'),
+    billingCountry: text('billing_country'),
     /** Set when the retention run has removed the personal data that is no longer needed. */
     personalDataRemovedAt: timestamp('personal_data_removed_at', { withTimezone: true }),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),

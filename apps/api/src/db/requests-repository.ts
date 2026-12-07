@@ -11,6 +11,7 @@ import type {
   RequestsRepository,
   RetentionResult,
   StatusChange,
+  BillingAddress,
 } from '../requests/repository'
 import type { Db } from './client'
 import { selectCommitments } from './commitments'
@@ -33,6 +34,15 @@ function toRecord(row: typeof requests.$inferSelect): RequestRecord {
     customerEmail: row.customerEmail,
     customerPhone: row.customerPhone,
     message: row.message,
+    billingAddress:
+      row.billingStreet !== null && row.billingPostalCode !== null && row.billingCity !== null
+        ? {
+            street: row.billingStreet,
+            postalCode: row.billingPostalCode,
+            city: row.billingCity,
+            country: row.billingCountry ?? 'CH',
+          }
+        : null,
     locale: row.locale,
     submittedBy: row.submittedBy,
     personalDataRemovedAt: row.personalDataRemovedAt?.getTime() ?? null,
@@ -355,6 +365,42 @@ export class DrizzleRequestsRepository implements RequestsRepository {
     return row ? toRecord(row) : null
   }
 
+  async setBillingAddress(
+    tenantId: string,
+    id: string,
+    address: BillingAddress,
+    at: EpochMs,
+    notify?: MailKind[],
+  ): Promise<RequestRecord | null> {
+    if (!UUID.test(id)) return null
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(requests)
+        .set({
+          billingStreet: address.street,
+          billingPostalCode: address.postalCode,
+          billingCity: address.city,
+          billingCountry: address.country,
+        })
+        .where(
+          and(
+            eq(requests.tenantId, tenantId),
+            eq(requests.id, id),
+            or(
+              eq(requests.status, 'confirmed'),
+              and(eq(requests.status, 'cancelled'), eq(requests.cancellationFee, true)),
+            ),
+            ne(requests.paymentStatus, 'not_applicable'),
+            isNull(requests.personalDataRemovedAt),
+          ),
+        )
+        .returning()
+      if (!row) return null
+      await enqueue(tx, tenantId, [id], notify, new Date(at))
+      return toRecord(row)
+    })
+  }
+
   async removePersonalData(
     tenantId: string,
     cutoff: EpochMs,
@@ -370,6 +416,10 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           customerEmail: null,
           customerPhone: null,
           message: null,
+          billingStreet: null,
+          billingPostalCode: null,
+          billingCity: null,
+          billingCountry: null,
           personalDataRemovedAt: removedAt,
         })
         .where(
@@ -390,6 +440,10 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           customerEmail: null,
           customerPhone: null,
           message: null,
+          billingStreet: null,
+          billingPostalCode: null,
+          billingCity: null,
+          billingCountry: null,
           personalDataRemovedAt: removedAt,
         })
         .where(

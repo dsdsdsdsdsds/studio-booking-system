@@ -230,12 +230,19 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Text der Zusage.
       Vor der Anfrage steht es nur in den AGB (Entscheid: «AGB reicht», kein Satz im Formular)
       – die AGB müssen es also enthalten, und `settings.terms_url` muss gesetzt sein.
-    - **Adresse des Kunden:** Das Formular fragt sie bewusst nicht ab. Vorschlag (noch nicht
-      entschieden): jeder Termin bleibt eine eigene Rechnung unter CHF 400; wer eine Rechnung
-      mit Adresse braucht (z. B. für die Krankenkasse), trägt sie nach der Zusage über seinen
-      Link selbst ein und erhält die Rechnung neu. Nicht gebaut.
-    - **Kein Zahlungspflichtiger auf der Rechnung:** Das Feld bleibt leer, weil keine Adresse
-      des Kunden erhoben wird (Pflichtenheft: «Angaben zum Zahlungspflichtigen sind optional»).
+    - **Adresse des Kunden – entschieden und gebaut (2026-12-07):** Das Formular fragt sie
+      nicht ab. Jeder Termin bleibt eine eigene Rechnung (unter CHF 400 braucht es keine Angaben
+      zum Empfänger). Wer eine Rechnung mit Adresse will (z. B. für die Krankenkasse), trägt sie
+      nach der Zusage auf seiner Seite ein (Link aus der Zusage) und erhält die Rechnung
+      nochmals per E-Mail, mit Adresse und als Zahlungspflichtiger im QR-Code. Annahmen dabei:
+      - Länder zur Auswahl: CH, LI, DE, AT, FR, IT.
+      - Ist schon bezahlt, kommt die Rechnung mit «Bezahlt» und ohne Zahlteil.
+      - Die Adresse wird mit den Kontaktdaten gelöscht (60 Tage nach dem Termin, bei offener
+        Zahlung erst danach); die Betreiberin sieht sie auf ihrer Seite.
+      - Jedes Absenden verschickt eine E-Mail an den Kunden; eine Begrenzung gibt es nicht
+        (den Link hat nur der Kunde).
+      - Für Rechnungen über CHF 400 müsste das Formular den Wohnort verlangen – nicht gebaut,
+        weil es heute kein solches Angebot gibt.
     - **Unbrauchbares Konto** (Tippfehler in der IBAN, ausländische IBAN, andere Währung als
       CHF/EUR): Die Zusage geht trotzdem hinaus, ohne Rechnung und mit dem Satz «separat»; im
       Log steht eine Warnung mit der Anfragenummer. Eine Meldung an die Betreiberin fehlt noch.

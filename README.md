@@ -191,6 +191,9 @@ update settings set
 ```
 
 Mit MWST-Nummer und Satz weist die Rechnung die enthaltene Steuer aus. Sie ist sofort fällig.
+Braucht der Kunde eine Rechnung mit seiner Adresse (z. B. für die Krankenkasse), trägt er sie auf
+seiner Seite ein (Link aus der Zusage) und erhält die Rechnung nochmals; das Formular fragt keine
+Adresse ab.
 
 Ohne Name, IBAN, PLZ und Ort – oder mit einer ungültigen IBAN – geht die Zusage ohne Rechnung
 hinaus und kündigt die Zahlungsinformationen «separat» an (bei ungültiger IBAN mit Warnung im

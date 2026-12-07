@@ -15,8 +15,19 @@ export type MailKind =
   | 'alternative_accepted_operator'
   | 'request_cancelled_customer'
   | 'request_cancelled_operator'
+  | 'invoice_customer'
 
 export type PaymentStatus = 'not_applicable' | 'open' | 'paid'
+
+/** Address the customer wants on the invoice. */
+export interface BillingAddress {
+  /** Street and building number in one line. */
+  street: string
+  postalCode: string
+  city: string
+  /** Two-letter country code. */
+  country: string
+}
 
 /** A stored request. Contact data belongs to the request; there is no customer base. */
 export interface RequestRecord {
@@ -34,6 +45,8 @@ export interface RequestRecord {
   customerEmail: string | null
   customerPhone: string | null
   message: string | null
+  /** Only if the customer asked for an invoice with their address; removed with the contact data. */
+  billingAddress: BillingAddress | null
   /** Language the customer used; their e-mails are written in it. */
   locale: Locale
   /** Who sent the request, as declared by the sender (not verifiable). */
@@ -77,6 +90,7 @@ export type NewRequest = Omit<
   | 'customerEmail'
   | 'customerPhone'
   | 'personalDataRemovedAt'
+  | 'billingAddress'
   | 'cancelledBy'
   | 'cancellationFee'
 > & { customerName: string; customerEmail: string; customerPhone: string }
@@ -158,9 +172,20 @@ export interface RequestsRepository {
    */
   markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null>
   /**
+   * Stores the address for the invoice of an appointment that is (or was) to be paid directly,
+   * as long as its personal data has not been removed; `null` otherwise.
+   */
+  setBillingAddress(
+    tenantId: string,
+    id: string,
+    address: BillingAddress,
+    at: EpochMs,
+    notify?: MailKind[],
+  ): Promise<RequestRecord | null>
+  /**
    * Removes personal data that is no longer needed (decision of 2026-12-07):
    * - confirmed appointments that ended before `cutoff` and are not awaiting payment keep only
-   *   the name: e-mail, phone and message are removed;
+   *   the name: e-mail, phone, message and billing address are removed;
    * - declined, expired and cancelled requests last changed before `cutoff` lose all personal
    *   data, including notes in the status log – except late cancellations still awaiting payment.
    * Proposed alternatives of such requests are removed as well.

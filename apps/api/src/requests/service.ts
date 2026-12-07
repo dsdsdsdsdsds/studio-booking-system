@@ -2,6 +2,7 @@ import { DAY, HOUR, MINUTE, isFreeOfCommitments } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import { DEFAULT_LOCALE, localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
+import { qrBillData } from '../payment/qr-bill'
 import type { LocationConfig, OfferConfig, TenantConfig } from '../slots/repository'
 import { SlotsQueryError, formatLocal, searchSlots } from '../slots/service'
 import type { SlotsServiceDeps } from '../slots/service'
@@ -11,6 +12,7 @@ import type {
   RequestRecord,
   RequestsRepository,
   RetentionResult,
+  BillingAddress,
 } from './repository'
 
 export interface RequestsServiceDeps extends SlotsServiceDeps {
@@ -31,6 +33,8 @@ export type RequestErrorCode =
   | 'conflict'
   /** Not one to three different times. */
   | 'invalid_alternatives'
+  /** Street, postal code or town missing or too long, or a country that is not offered. */
+  | 'invalid_address'
 
 export class RequestError extends Error {
   constructor(
@@ -544,4 +548,66 @@ export async function loadProposals(
     const location = config.locations.find((l) => l.id === proposal.locationId)
     return location ? [{ proposal, location }] : []
   })
+}
+
+/** Countries offered for the address on the invoice. */
+export const BILLING_COUNTRIES = ['CH', 'LI', 'DE', 'AT', 'FR', 'IT'] as const
+
+/**
+ * Whether the customer can get an invoice for this request: an appointment paid directly to the
+ * operator (also a late cancellation that stays due), a payee that makes a valid bill, and
+ * personal data that has not been removed yet.
+ */
+export function invoiceAvailable(request: RequestRecord, config: TenantConfig): boolean {
+  const billed =
+    request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
+  return (
+    billed &&
+    request.paymentStatus !== 'not_applicable' &&
+    request.personalDataRemovedAt === null &&
+    request.customerEmail !== null &&
+    qrBillData(config.payee, request) !== null
+  )
+}
+
+/**
+ * The customer asks for an invoice showing their address (e.g. for the health insurance): the
+ * address is stored with the request and the invoice is e-mailed again. Asked for only after the
+ * confirmation and only from those who want it (decision of 2026-12-07).
+ */
+export async function requestInvoice(
+  deps: RequestsServiceDeps,
+  input: { tenantSlug: string; requestId: string; address: BillingAddress },
+): Promise<RequestRecord> {
+  const config = await loadConfig(deps, input.tenantSlug)
+  const address = {
+    street: input.address.street.trim(),
+    postalCode: input.address.postalCode.trim(),
+    city: input.address.city.trim(),
+    country: input.address.country.trim().toUpperCase(),
+  }
+  // Lengths as the QR-bill allows them.
+  const valid =
+    address.street.length >= 1 &&
+    address.street.length <= 70 &&
+    address.postalCode.length >= 1 &&
+    address.postalCode.length <= 16 &&
+    address.city.length >= 1 &&
+    address.city.length <= 35 &&
+    (BILLING_COUNTRIES as readonly string[]).includes(address.country)
+  if (!valid) throw new RequestError('invalid_address', 'Incomplete address')
+  const request = await deps.requests.findRequest(config.tenantId, input.requestId)
+  if (!request) throw new RequestError('not_found', 'Request not found')
+  if (!invoiceAvailable(request, config)) {
+    throw new RequestError('not_open', 'No invoice available for this request')
+  }
+  const stored = await deps.requests.setBillingAddress(
+    config.tenantId,
+    request.id,
+    address,
+    deps.now(),
+    ['invoice_customer'],
+  )
+  if (!stored) throw new RequestError('not_open', 'No invoice available for this request')
+  return stored
 }

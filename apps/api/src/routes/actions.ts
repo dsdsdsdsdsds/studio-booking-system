@@ -55,6 +55,7 @@ interface PageTexts {
     | 'price'
     | 'payment'
     | 'paymentReference'
+    | 'billingAddress'
     | 'name'
     | 'email'
     | 'phone'
@@ -125,6 +126,7 @@ const TEXTS: Record<Locale, PageTexts> = {
       not_found: 'This request does not exist (any more).',
       slot_unavailable: 'Not sent: one of the chosen times is no longer available.',
       invalid_alternatives: 'Please choose one to three times.',
+      invalid_address: 'The address is incomplete.',
     },
     labels: {
       status: 'Status',
@@ -135,6 +137,7 @@ const TEXTS: Record<Locale, PageTexts> = {
       price: 'Price',
       payment: 'Payment',
       paymentReference: 'Payment reference',
+      billingAddress: 'Billing address',
       name: 'Name',
       email: 'E-mail',
       phone: 'Phone',
@@ -205,6 +208,7 @@ const TEXTS: Record<Locale, PageTexts> = {
       not_found: 'Diese Anfrage gibt es nicht (mehr).',
       slot_unavailable: 'Nicht gesendet: Eine der gewählten Zeiten ist nicht mehr frei.',
       invalid_alternatives: 'Bitte wähle eine bis drei Zeiten.',
+      invalid_address: 'Die Adresse ist unvollständig.',
     },
     labels: {
       status: 'Status',
@@ -215,6 +219,7 @@ const TEXTS: Record<Locale, PageTexts> = {
       price: 'Preis',
       payment: 'Zahlung',
       paymentReference: 'Zahlungsreferenz',
+      billingAddress: 'Rechnungsadresse',
       name: 'Name',
       email: 'E-Mail',
       phone: 'Telefon',
@@ -331,6 +336,12 @@ function managePage(
         ${row(t.labels.price, formatMoney(request.amountRappen, request.currency))}
         ${row(t.labels.payment, owed ? t.payment[request.paymentStatus] : null)}
         ${row(t.labels.paymentReference, billReference)}
+        ${row(
+          t.labels.billingAddress,
+          request.billingAddress
+            ? `${request.billingAddress.street}, ${request.billingAddress.postalCode} ${request.billingAddress.city}, ${request.billingAddress.country}`
+            : null,
+        )}
         ${row(t.labels.cancelledBy, request.cancelledBy ? t.cancelledBy[request.cancelledBy] : null)}
         ${row(t.labels.name, request.customerName)} ${row(t.labels.email, request.customerEmail)}
         ${row(t.labels.phone, request.customerPhone)} ${row(t.labels.message, request.message)}
