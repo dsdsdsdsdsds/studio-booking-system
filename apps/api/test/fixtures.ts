@@ -33,7 +33,14 @@ const source = (
   id: string,
   role: CalendarSource['role'],
   semantics: CalendarSource['semantics'] = 'busy',
-): CalendarSource => ({ id, role, type: 'google', externalRef: `${id}@example.test`, semantics })
+): CalendarSource => ({
+  id,
+  tenantId: 'tenant-1',
+  role,
+  type: 'google',
+  externalRef: `${id}@example.test`,
+  semantics,
+})
 
 const openingHours: OpeningHours[] = ([1, 2, 3, 4, 5, 6, 7] as const).map((weekday) => ({
   weekday,

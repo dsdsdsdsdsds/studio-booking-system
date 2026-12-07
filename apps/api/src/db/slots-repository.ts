@@ -43,6 +43,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
       row,
       source: {
         id: row.id,
+        tenantId: row.tenantId,
         role: row.role,
         type: row.type,
         externalRef: row.externalRef,
