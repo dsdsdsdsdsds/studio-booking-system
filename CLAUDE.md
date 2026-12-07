@@ -86,18 +86,27 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     `Mailer` (nicht über die Outbox): `checkCalendarHealth` (liest alle Kalender, meldet nicht
     lesbare einmal je Ausfall; Merker `calendar_sources.failure_notified_at`), `alertGivenUpMail`
     (aus `DeliveryResult.givenUp`), `alertMissingBill`. Texte in `templates.ts` (`alerts`).
-  - `src/payment/qr-bill.ts` – QR-Rechnung der Zusage (Pflichtenheft 11.2) mit **swissqrbill** und
-    pdfkit: `paymentReference` (aus der Anfragenummer: `RF…` bei normaler IBAN, 27 Ziffern bei
-    QR-IBAN), `qrBillData` (`null`, wenn keine gültige Rechnung möglich ist), `renderQrBill` (PDF).
-    Empfänger aus `settings.payee_*` (`TenantConfig.payee`); mit `settings.vat_number` und
-    `vat_rate_basis_points` (810 = 8.1 %, Preise inklusive) weist die Rechnung die MWST aus
-    (`includedVat`). Die Rechnung ist sofort fällig (Entscheid 2026-12-07). `deliverMail` erzeugt das PDF direkt
-    vor dem Versand der Zusage; scheitert das, geht die Zusage ohne Rechnung hinaus
-    (`onBillFailure`, Warnung im Log). Texte dazu in `templates.ts` (`confirmationBill`).
-    Rechnung mit Adresse: `requestInvoice` (`requests/service.ts`) speichert die Adresse, die der
-    Kunde nach der Zusage auf seiner Seite einträgt (`requests.billing_*`), und verschickt die
-    Rechnung nochmals (`invoice_customer`); bezahlt ⇒ ohne Zahlteil. Das Formular fragt nie eine
-    Adresse ab (Entscheid 2026-12-07); die Aufbewahrung löscht sie mit den Kontaktdaten.
+  - `src/payment/` – **Bezahlung, vom Buchungsteil getrennt** (Entscheid 2026-12-07). Der
+    Buchungsteil (`requests/`, `mail/`, `slots/`, `alerts/`, Seiten `actions`/`customer`) kennt
+    nur die Schnittstelle `PaymentMethod` in `method.ts`: `instructions` (Satz und Anhänge für
+    die Zusage; `null` = nicht eingerichtet, Exception = eingerichtet, aber gescheitert),
+    `operatorDetails` (Zeilen für die Seite der Betreiberin), `canInvoice` / `invoice` (Rechnung
+    mit Adresse des Kunden), `ready`; `noPayment` = keine Bezahlung eingerichtet. **ESLint
+    verbietet dem Buchungsteil Importe aus `payment/qr-bill*`, `swissqrbill` und `pdfkit`.**
+    Beim Buchungsteil bleiben: Betrag der Anfrage, Zahlungsweg des Studios, Zahlungsstatus
+    (`markRequestPaid` – auch für eine künftige Methode, die Zahlungen selbst erfährt) und die
+    vom Kunden eingetragene Rechnungsadresse (`requests.billing_*`).
+    - `qr-bill-method.ts` – `QrBillPayment`: heutige Umsetzung (Pflichtenheft 11.2) samt eigenen
+      Texten (`TEXTS`); Empfänger über `payeeFromSettings` aus `settings.payee_*`, MWST aus
+      `settings.vat_number`/`vat_rate_basis_points` (810 = 8.1 %, Preise inklusive). Rechnung
+      sofort fällig; bezahlt ⇒ ohne Zahlteil.
+    - `qr-bill.ts` – Technik dahinter mit **swissqrbill** und pdfkit: `paymentReference` (`RF…`
+      bei normaler IBAN, 27 Ziffern bei QR-IBAN), `qrBillData`, `renderQrBill`, `includedVat`.
+    - Gewählt wird die Methode an **einer** Stelle, in `index.ts`. `deliverMail` fragt sie direkt
+      vor dem Versand (`withPayment`); scheitert sie, geht die Zusage trotzdem hinaus
+      (`onPaymentFailure` ⇒ Meldung an die Betreiberin). Noch QR-spezifisch ausserhalb von
+      `payment/`: die Spalten `settings.payee_*`/`vat_*` und der Abschnitt «Bezahlung» der
+      Einstellungsseite (`admin/forms.ts`, `routes/admin.ts`).
   - `src/i18n/locale.ts` – `Locale` (`en` | `de`), `resolveLocale` (`de-CH` → `de`, unbekannt →
     `en`), `localized` für übersetzbare Daten (`offers.name_i18n`,
     `studios.area_description_i18n`; Basistext ist Rückfall). Die Anfrage speichert die Sprache
@@ -207,9 +216,9 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
 - **Mehrsprachig, Englisch ist Standard**, Deutsch die erste Erweiterung (Entscheid 2026-12-07).
   Kein sichtbarer Text steht fest im Code ausserhalb der Wörterbücher: Formular
   `packages/widget/src/messages.ts`, E-Mails `apps/api/src/mail/templates.ts` (`TEXTS`), Seiten der
-  Betreiberin `apps/api/src/routes/actions.ts`, des Kunden `routes/customer.ts` und der
-  Einstellungen `routes/admin.ts` und `routes/admin-catalog.ts` (je `TEXTS`). Neue Sprache =
-  Eintrag in diesen sechs
+  Betreiberin `apps/api/src/routes/actions.ts`, des Kunden `routes/customer.ts`, der
+  Einstellungen `routes/admin.ts` und `routes/admin-catalog.ts` sowie der QR-Rechnung
+  `payment/qr-bill-method.ts` (je `TEXTS`). Neue Sprache = Eintrag in diesen sieben
   plus `LOCALES` (API: `src/i18n/locale.ts`, Enum `locale` im Schema). Deutsch: Du-Form,
   Schweizer Schreibweise («ss» statt «ß»). Jeder neue Text braucht beide Sprachen.
 - Prettier: keine Semikolons, einfache Anführungszeichen, 100 Zeichen. ESLint flat config.
@@ -296,9 +305,14 @@ Kalender.
 - Meldungen bei Ausfällen (Details oben, Migration `0013_bitter_reptil.sql`); Kalender-Prüfung
   alle 5 min, nur mit `CALENDAR_PROVIDER=live`. Gegen lokales Postgres geprüft (melden, nicht
   doppelt melden, Erholung). Fällt der Versand ganz aus, kommt auch keine Meldung an.
+- Bezahlung hinter die Schnittstelle `PaymentMethod` gelegt (keine Verhaltensänderung, keine
+  Schemaänderung; `TenantConfig.payee` entfällt). `test/payment-seam.test.ts` fährt den
+  Buchungsteil mit einer zweiten, erfundenen Methode (Zahlungslink) und ganz ohne Methode. Ganzer
+  Ablauf danach nochmals über HTTP, SMTP und lokales Postgres geprüft (Zusage mit QR-Rechnung,
+  Referenz auf der Seite der Betreiberin, Rechnung mit Adresse).
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Übersicht der Anfragen (A4).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 384, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 391, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -314,4 +328,4 @@ Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs,
 README «Kalender anbinden»), Kalenderquellen in `/admin` erfassen, Test mit echtem
 Mail-Anbieter, Zahlungsempfänger erfassen und QR-Rechnung mit einer Banking-App scannen, Widget
 in die Nuxt-Webseite einbauen, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu:
-13–34).
+13–35).

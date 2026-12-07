@@ -10,10 +10,11 @@ import {
   renderQrBill,
 } from '../src/payment/qr-bill'
 import { mailContext } from '../src/mail/delivery'
-import { confirmationBill } from '../src/mail/templates'
+import type { PayeeConfig } from '../src/payment/qr-bill'
+import { qrBillDocument } from '../src/payment/qr-bill-method'
 import { NOW } from './fixtures'
 import { confirmRequest, submitRequest } from '../src/requests/service'
-import type { PayeeConfig, TenantConfig } from '../src/slots/repository'
+import type { TenantConfig } from '../src/slots/repository'
 import { tenantConfig } from './fixtures'
 import { LINK_SECRET, MAIL_SETTINGS, anna, requestDeps } from './requests.fixtures'
 
@@ -33,10 +34,16 @@ const payee = (overrides: Partial<PayeeConfig> = {}): PayeeConfig => ({
   ...overrides,
 })
 
-const withPayee = (overrides: Partial<PayeeConfig> = {}): TenantConfig => ({
-  ...tenantConfig(),
+/** A tenant and, separately, who is paid by QR-bill (`null` = payment not set up). */
+interface Setup {
+  config: TenantConfig
+  payee: PayeeConfig | null
+}
+const withPayee = (overrides: Partial<PayeeConfig> = {}): Setup => ({
+  config: tenantConfig(),
   payee: payee(overrides),
 })
+const withoutPayee = (): Setup => ({ config: tenantConfig(), payee: null })
 
 const request = { reference: 'A-7K3M9Q', amountRappen: 12000, currency: 'CHF' }
 const input = { tenantSlug: 'default', requestId: 'request-1' }
@@ -116,12 +123,12 @@ describe('QR-bill data', () => {
 })
 
 describe('QR-bill in the confirmation', () => {
-  async function confirmed(config: TenantConfig, locale: 'de' | 'en' = 'de') {
-    const context = requestDeps({ config })
+  async function confirmed(setup: Setup, locale: 'de' | 'en' = 'de') {
+    const context = requestDeps(setup)
     const failures: string[] = []
     await submitRequest(context.deps, anna({ locale }))
     await confirmRequest(context.deps, input)
-    await deliverMail({ ...context.mailDeps, onBillFailure: (r) => failures.push(r) }, 'default')
+    await deliverMail({ ...context.mailDeps, onPaymentFailure: (r) => failures.push(r) }, 'default')
     return { mail: context.mailer.sent[2]!, failures }
   }
 
@@ -148,18 +155,18 @@ describe('QR-bill in the confirmation', () => {
   })
 
   it('announces the payment details as long as no payee is set up', async () => {
-    const { mail, failures } = await confirmed(tenantConfig())
+    const { mail, failures } = await confirmed(withoutPayee())
     expect(mail.attachments!.map((a) => a.filename)).toEqual(['termin.ics'])
     expect(mail.text).toContain('Die Zahlungsinformationen erhältst du separat.')
     expect(failures).toEqual([])
   })
 
   it('sends no bill when the studio charges', async () => {
-    const config = withPayee()
-    for (const location of config.locations) {
+    const setup = withPayee()
+    for (const location of setup.config.locations) {
       for (const studio of location.studios) studio.paymentRoute = 'via_studio'
     }
-    const { mail, failures } = await confirmed(config)
+    const { mail, failures } = await confirmed(setup)
     expect(mail.attachments!.map((a) => a.filename)).toEqual(['termin.ics'])
     expect(mail.text).toContain('Die Bezahlung erfolgt direkt über das Studio.')
     expect(failures).toEqual([])
@@ -174,8 +181,8 @@ describe('QR-bill in the confirmation', () => {
 })
 
 describe('payment reference on the operator page', () => {
-  async function page(config: TenantConfig, confirm: boolean) {
-    const context = requestDeps({ config })
+  async function page(setup: Setup, confirm: boolean) {
+    const context = requestDeps(setup)
     const app = createApp({
       ...context.deps,
       tenantSlug: 'default',
@@ -195,7 +202,7 @@ describe('payment reference on the operator page', () => {
     expect(shown).toContain('Zahlungsreferenz')
     expect(shown).toContain(reference.replace(/(.{4})(?=.)/g, '$1 '))
     expect(await page(withPayee(), false)).not.toContain('Zahlungsreferenz')
-    expect(await page(tenantConfig(), true)).not.toContain('Zahlungsreferenz')
+    expect(await page(withoutPayee(), true)).not.toContain('Zahlungsreferenz')
   })
 })
 
@@ -209,12 +216,13 @@ describe('invoice details', () => {
     expect(formatVatRate(800)).toBe('8')
   })
 
-  async function document(config: TenantConfig, locale: 'de' | 'en') {
-    const context = requestDeps({ config })
+  async function document(setup: Setup, locale: 'de' | 'en') {
+    const context = requestDeps(setup)
     await submitRequest(context.deps, anna({ locale }))
     await confirmRequest(context.deps, input)
-    const mail = await mailContext(context.mailDeps, config, 'request-1')
-    return confirmationBill(mail!, NOW)!.document
+    const mail = (await mailContext(context.mailDeps, setup.config, 'request-1'))!
+    const { config, request, offer, location } = mail
+    return qrBillDocument(setup.payee!, { config, request, offer, location, now: NOW })!.document
   }
 
   it('names date, recipient and that the amount is due immediately', async () => {

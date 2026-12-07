@@ -1,5 +1,3 @@
-import { formatReference } from 'swissqrbill/utils'
-import { qrBillData } from '../payment/qr-bill'
 import { DAY, HOUR, toZonedParts } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import { Hono } from 'hono'
@@ -54,7 +52,6 @@ interface PageTexts {
     | 'studio'
     | 'price'
     | 'payment'
-    | 'paymentReference'
     | 'billingAddress'
     | 'name'
     | 'email'
@@ -136,7 +133,6 @@ const TEXTS: Record<Locale, PageTexts> = {
       studio: 'Studio',
       price: 'Price',
       payment: 'Payment',
-      paymentReference: 'Payment reference',
       billingAddress: 'Billing address',
       name: 'Name',
       email: 'E-mail',
@@ -218,7 +214,6 @@ const TEXTS: Record<Locale, PageTexts> = {
       studio: 'Studio',
       price: 'Preis',
       payment: 'Zahlung',
-      paymentReference: 'Zahlungsreferenz',
       billingAddress: 'Rechnungsadresse',
       name: 'Name',
       email: 'E-Mail',
@@ -271,6 +266,8 @@ function managePage(
   now: number,
   focus: string | undefined,
   notice: Page | '',
+  /** From the payment method: what helps to match the payment, e.g. a reference. */
+  paymentDetails: [label: string, value: string][],
 ): Page {
   const { request, location, offer, studio } = context
   const locale = context.config.operatorLocale
@@ -286,12 +283,6 @@ function managePage(
   const owed =
     request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
   const awaitingPayment = owed && request.paymentStatus === 'open'
-  // The reference printed on the QR-bill, to find the payment in the account statement.
-  const bill =
-    owed && request.paymentStatus !== 'not_applicable'
-      ? qrBillData(context.config.payee, request)
-      : null
-  const billReference = bill ? formatReference(bill.reference) : null
   const cancellable = request.status === 'confirmed' && request.startsAt > now
   const refundDue =
     request.status === 'cancelled' && !request.cancellationFee && request.paymentStatus === 'paid'
@@ -335,7 +326,7 @@ function managePage(
         ${row(t.labels.studio, studio ? `${studio.name}${room ? `, ${room.name}` : ''}` : null)}
         ${row(t.labels.price, formatMoney(request.amountRappen, request.currency))}
         ${row(t.labels.payment, owed ? t.payment[request.paymentStatus] : null)}
-        ${row(t.labels.paymentReference, billReference)}
+        ${paymentDetails.map(([label, value]) => row(label, value))}
         ${row(
           t.labels.billingAddress,
           request.billingAddress
@@ -600,7 +591,21 @@ export function actionsRoute(options: ActionsRouteOptions) {
         : failed
           ? html`<p class="notice error">${failed}</p>`
           : ''
-      return respond(c, managePage(context, options.now(), c.req.query('do'), notice))
+      const { request, config, offer, location } = context
+      const owed =
+        request.status === 'confirmed' ||
+        (request.status === 'cancelled' && request.cancellationFee)
+      const paymentDetails =
+        owed && request.paymentStatus !== 'not_applicable'
+          ? await options.payment.operatorDetails(
+              { config, request, offer, location, now: options.now() },
+              config.operatorLocale,
+            )
+          : []
+      return respond(
+        c,
+        managePage(context, options.now(), c.req.query('do'), notice, paymentDetails),
+      )
     })
     .post(
       '/:token',

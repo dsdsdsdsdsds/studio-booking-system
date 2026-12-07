@@ -7,7 +7,12 @@ import { createCalendarProvider } from './calendar/factory'
 import { DrizzleCalendarSyncRepository } from './db/calendar-sync-repository'
 import { DrizzleAdminRepository } from './db/admin-repository'
 import { DrizzleCatalogRepository } from './db/catalog-repository'
-import { alertGivenUpMail, alertMissingBill, checkCalendarHealth } from './alerts/operator-alerts'
+import {
+  alertGivenUpMail,
+  alertMissingPayment,
+  checkCalendarHealth,
+} from './alerts/operator-alerts'
+import { QrBillPayment, payeeFromSettings } from './payment/qr-bill-method'
 import { createDb } from './db/client'
 import { DrizzleMailOutbox } from './db/mail-outbox'
 import { DrizzleRequestsRepository } from './db/requests-repository'
@@ -40,7 +45,13 @@ const calendar = createCalendarProvider(
   },
 )
 
+const admin = new DrizzleAdminRepository(db)
+// How customers pay. The booking part only knows the `PaymentMethod` interface; to pay another
+// way, put another implementation here.
+const payment = new QrBillPayment((tenantId) => admin.getSettings(tenantId).then(payeeFromSettings))
+
 const services = {
+  payment,
   repository: new DrizzleSlotsRepository(db),
   requests: new DrizzleRequestsRepository(db),
   calendar,
@@ -64,7 +75,6 @@ const mailer =
   env.MAIL_TRANSPORT === 'smtp' && env.SMTP_URL && env.MAIL_FROM
     ? new SmtpMailer({ url: env.SMTP_URL, from: env.MAIL_FROM })
     : new LogMailer((line) => console.log(line))
-const admin = new DrizzleAdminRepository(db)
 // Failures the operator would otherwise not notice are reported to her by e-mail.
 const alerts = { ...services, admin, mailer, mail, linkSecret }
 const mailPump = createMailPump(
@@ -74,11 +84,11 @@ const mailPump = createMailPump(
     mailer,
     mail,
     linkSecret,
-    onBillFailure: (reference) => {
+    onPaymentFailure: (reference) => {
       console.warn(
-        `QR-bill for request ${reference} could not be created (check the payee settings); the confirmation was sent without it.`,
+        `Payment details for request ${reference} could not be created (check the payment settings).`,
       )
-      void alertMissingBill(alerts, env.TENANT_SLUG, reference)
+      void alertMissingPayment(alerts, env.TENANT_SLUG, reference)
     },
   },
   env.TENANT_SLUG,

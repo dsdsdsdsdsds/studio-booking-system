@@ -177,6 +177,14 @@ Auch der Kunde erhält einen Link (in Eingangsbestätigung, Vorschlag und Zusage
 einen Vorschlag an, zieht die Anfrage zurück oder sagt den Termin ab – kostenlos bis 24 Stunden
 vorher (`settings.free_cancellation_hours`), danach bleibt der Betrag geschuldet.
 
+### Bezahlung: getrennt vom Buchungsteil
+
+Der Buchungsteil spricht nur mit der Schnittstelle `PaymentMethod`
+(`apps/api/src/payment/method.ts`). Welche Bezahllösung dahinter steht, wird an einer Stelle
+gewählt (`apps/api/src/index.ts`); heute ist es die QR-Rechnung. Eine andere Lösung (z. B. ein
+Zahlungslink) ist eine weitere Umsetzung dieser Schnittstelle, ohne Änderung an Anfragen,
+E-Mails und Seiten.
+
 ### QR-Rechnung in der Zusage
 
 Wird direkt an die Betreiberin bezahlt, hängt die Zusage eine QR-Rechnung als PDF an: Betrag des

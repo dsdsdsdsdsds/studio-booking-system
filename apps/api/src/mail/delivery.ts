@@ -5,8 +5,8 @@ import type { MailKind, RequestRecord, RequestsRepository } from '../requests/re
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import type { Mailer } from './mailer'
 import type { MailOutbox } from './outbox'
-import { renderQrBill } from '../payment/qr-bill'
-import { confirmationBill, renderMail } from './templates'
+import type { PaymentMethod } from '../payment/method'
+import { renderMail } from './templates'
 import type { MailContext, MailSettings } from './templates'
 
 export interface MailDeps {
@@ -18,8 +18,10 @@ export interface MailDeps {
   mail: MailSettings
   /** Secret for the operator's links. */
   linkSecret: string
-  /** Called with the request number when a QR-bill could not be created (for the log). */
-  onBillFailure?: (reference: string) => void
+  /** How customers pay; only asked for requests paid to the operator directly. */
+  payment: PaymentMethod
+  /** Called with the request number when payment details could not be produced. */
+  onPaymentFailure?: (reference: string) => void
 }
 
 /** Waiting time after the 1st, 2nd, … failed attempt; after the last one the e-mail is given up. */
@@ -94,37 +96,38 @@ export async function mailContext(
     settings: deps.mail,
     manageUrl: manageUrl(request, deps),
     customerUrl: customerUrl(request, deps),
-    bill: null,
+    payment: null,
+    invoice: null,
   }
 }
 
 /**
- * Creates the QR-bill of a confirmation. A bill that cannot be created must not hold back the
- * confirmation itself: the e-mail then announces the payment details instead.
+ * Asks the payment method for what an e-mail needs: the payment instructions of a confirmation,
+ * or the invoice with the customer's address. If the method fails, the confirmation still goes
+ * out (it then announces the payment details separately) and the failure is reported.
  */
-async function attachBill(deps: MailDeps, context: MailContext): Promise<MailContext> {
-  const { request, config } = context
-  // Nothing to pay here, or the payee is not set up yet.
-  if (request.paymentStatus === 'not_applicable' || request.amountRappen <= 0 || !config.payee)
-    return context
-  const bill = confirmationBill(context, deps.now())
-  if (!bill) {
-    deps.onBillFailure?.(request.reference)
-    return context
-  }
+async function withPayment(
+  deps: MailDeps,
+  context: MailContext,
+  kind: MailKind,
+): Promise<MailContext> {
+  const { request, config, offer, location } = context
+  // Paid through the studio: nothing to do with the operator's payment method.
+  if (request.paymentStatus === 'not_applicable') return context
+  const payment = { config, request, offer, location, now: deps.now() }
   try {
-    return {
-      ...context,
-      bill: {
-        filename: bill.filename,
-        content: await renderQrBill(bill.document),
-        contentType: 'application/pdf',
-      },
+    if (kind === 'request_confirmed_customer') {
+      // Only what is still owed needs instructions.
+      if (request.paymentStatus !== 'open' || request.amountRappen <= 0) return context
+      return { ...context, payment: await deps.payment.instructions(payment) }
+    }
+    if (kind === 'invoice_customer') {
+      return { ...context, invoice: await deps.payment.invoice(payment) }
     }
   } catch {
-    deps.onBillFailure?.(context.request.reference)
-    return context
+    deps.onPaymentFailure?.(request.reference)
   }
+  return context
 }
 
 /** Short technical reason; mail errors can quote addresses, so only codes are kept. */
@@ -156,10 +159,7 @@ export async function deliverMail(deps: MailDeps, tenantSlug: string): Promise<D
 
   for (const mail of await deps.outbox.listDue(config.tenantId, deps.now(), BATCH_SIZE)) {
     const loaded = await mailContext(deps, config, mail.requestId)
-    const context =
-      loaded && (mail.kind === 'request_confirmed_customer' || mail.kind === 'invoice_customer')
-        ? await attachBill(deps, loaded)
-        : loaded
+    const context = loaded ? await withPayment(deps, loaded, mail.kind) : loaded
     const message = context ? renderMail(mail.kind, context) : null
     if (!message) {
       await deps.outbox.markFailed(config.tenantId, mail.id, 'NO_RECIPIENT', null)

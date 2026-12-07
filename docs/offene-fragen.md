@@ -301,6 +301,27 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       kommt also auch keine Meldung an – das steht dann nur im Server-Log. Keine «wieder in
       Ordnung»-Meldung. Die Meldungen enthalten nie Kalender-Link/-ID und keine Kundendaten.
 
+35. **Zuständigkeiten trennen (Entscheid der Betreiberin, 2026-12-07):** Buchung und Bezahlung
+    sollen über klare Schnittstellen getrennt sein, damit eine andere Bezahllösung möglich ist,
+    ohne den Buchungsteil umzubauen. Die QR-Rechnung bleibt.
+    - **Umgesetzt:** Der Buchungsteil kennt nur noch die Schnittstelle «Bezahlung»
+      (`payment/method.ts`); die QR-Rechnung ist eine Umsetzung dahinter und wird an einer
+      einzigen Stelle gewählt. Eine Lint-Regel verhindert, dass der Buchungsteil wieder direkt
+      auf die QR-Rechnung zugreift; Tests fahren ihn mit einer zweiten, erfundenen Methode.
+    - **Beim Buchungsteil bleiben bewusst:** der Betrag der Anfrage, ob das Studio oder die
+      Betreiberin kassiert, der Status offen/bezahlt und die Rechnungsadresse des Kunden.
+    - **Noch nicht getrennt:** Die Angaben zum Zahlungsempfänger und zur MWST stehen in den
+      allgemeinen Einstellungen (Tabelle und Seite). Bei einer anderen Bezahllösung wäre dieser
+      Abschnitt der Einstellungen zu ersetzen, nicht der Buchungsteil.
+    - **Preise an zwei Orten:** Angebote und Preise stehen auch auf der Webseite und werden dort
+      von Hand gepflegt (Antwort der Betreiberin). Massgeblich für Anfrage und Rechnung ist der
+      Preis im Buchungssystem; weichen die beiden ab, sieht der Kunde zwei Preise. Die Webseite
+      könnte die Angebote aus `GET /v1/config` lesen – nicht entschieden.
+    - **Buchhaltung:** halbautomatisch mit einer Buchhaltungssoftware ohne API. Das
+      Buchungssystem übernimmt keine Buchhaltung: keine fortlaufenden Rechnungsnummern (die
+      Anfragenummer dient als Rechnungsnummer), keine Gutschriften, keine Umsatzlisten, kein
+      Archiv der Rechnungen. Ob eine Export-Datei für die Buchhaltung gewünscht ist, ist offen.
+
 ## Annahmen bei Alternativen und Storno
 
 - **Vorschlagen:** Die Betreiberin wählt auf ihrer Seite 1–3 Zeiten aus den jetzt anfragbaren

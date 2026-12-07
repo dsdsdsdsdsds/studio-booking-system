@@ -5,7 +5,7 @@ import { InMemoryAdminRepository } from '../src/admin/in-memory-repository'
 import type { AdminCalendarSource, AdminSettings } from '../src/admin/repository'
 import {
   alertGivenUpMail,
-  alertMissingBill,
+  alertMissingPayment,
   checkCalendarHealth,
 } from '../src/alerts/operator-alerts'
 import type { AlertDeps } from '../src/alerts/operator-alerts'
@@ -246,14 +246,14 @@ describe('alert: e-mails that were given up', () => {
   })
 })
 
-describe('alert: confirmation without QR-bill', () => {
+describe('alert: payment details that could not be produced', () => {
   it('names the request and where to fix it', async () => {
     const { alerts, alertMailer } = setup()
-    expect(await alertMissingBill(alerts, 'default', 'A-TEST1')).toBe(true)
+    expect(await alertMissingPayment(alerts, 'default', 'A-TEST1')).toBe(true)
     expect(alertMailer.sent[0]).toEqual({
       to: 'trainerin@example.test',
-      subject: 'QR-Rechnung fehlt: Anfrage A-TEST1',
-      text: 'Die Zusage zur Anfrage A-TEST1 ging ohne QR-Rechnung hinaus, weil die Rechnung nicht erzeugt werden konnte. Dem Kunden steht, dass die Zahlungsinformationen separat folgen. Bitte prüfe die Kontoangaben: https://api.example.test/admin/settings',
+      subject: 'Zahlungsinformationen fehlen: Anfrage A-TEST1',
+      text: 'Eine E-Mail zur Anfrage A-TEST1 ging ohne Zahlungsinformationen hinaus (oder konnte gar nicht verschickt werden), weil diese nicht erzeugt werden konnten. In einer Zusage steht dem Kunden, dass die Zahlungsinformationen separat folgen. Bitte prüfe die Einstellungen zur Bezahlung: https://api.example.test/admin/settings',
     })
   })
 })

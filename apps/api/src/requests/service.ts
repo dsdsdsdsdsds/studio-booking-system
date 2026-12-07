@@ -2,7 +2,7 @@ import { DAY, HOUR, MINUTE, isFreeOfCommitments } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
 import { DEFAULT_LOCALE, localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
-import { qrBillData } from '../payment/qr-bill'
+import type { PaymentMethod } from '../payment/method'
 import type { LocationConfig, OfferConfig, TenantConfig } from '../slots/repository'
 import { SlotsQueryError, formatLocal, searchSlots } from '../slots/service'
 import type { SlotsServiceDeps } from '../slots/service'
@@ -19,6 +19,8 @@ export interface RequestsServiceDeps extends SlotsServiceDeps {
   requests: RequestsRepository
   /** New request number; injected so that tests are deterministic. */
   generateReference: () => string
+  /** How customers pay; the booking part only knows this interface. */
+  payment: PaymentMethod
 }
 
 export type RequestErrorCode =
@@ -572,19 +574,29 @@ export const BILLING_COUNTRIES = ['CH', 'LI', 'DE', 'AT', 'FR', 'IT'] as const
 
 /**
  * Whether the customer can get an invoice for this request: an appointment paid directly to the
- * operator (also a late cancellation that stays due), a payee that makes a valid bill, and
- * personal data that has not been removed yet.
+ * operator (also a late cancellation that stays due), personal data that has not been removed
+ * yet, and a payment method that issues invoices.
  */
-export function invoiceAvailable(request: RequestRecord, config: TenantConfig): boolean {
+export async function invoiceAvailable(
+  deps: Pick<RequestsServiceDeps, 'payment' | 'now'>,
+  request: RequestRecord,
+  config: TenantConfig,
+): Promise<boolean> {
   const billed =
     request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
-  return (
-    billed &&
-    request.paymentStatus !== 'not_applicable' &&
-    request.personalDataRemovedAt === null &&
-    request.customerEmail !== null &&
-    qrBillData(config.payee, request) !== null
-  )
+  const offer = config.offers.find((o) => o.id === request.offerId)
+  const location = config.locations.find((l) => l.id === request.locationId)
+  if (
+    !billed ||
+    request.paymentStatus === 'not_applicable' ||
+    request.personalDataRemovedAt !== null ||
+    request.customerEmail === null ||
+    !offer ||
+    !location
+  ) {
+    return false
+  }
+  return deps.payment.canInvoice({ config, request, offer, location, now: deps.now() })
 }
 
 /**
@@ -615,7 +627,7 @@ export async function requestInvoice(
   if (!valid) throw new RequestError('invalid_address', 'Incomplete address')
   const request = await deps.requests.findRequest(config.tenantId, input.requestId)
   if (!request) throw new RequestError('not_found', 'Request not found')
-  if (!invoiceAvailable(request, config)) {
+  if (!(await invoiceAvailable(deps, request, config))) {
     throw new RequestError('not_open', 'No invoice available for this request')
   }
   const stored = await deps.requests.setBillingAddress(

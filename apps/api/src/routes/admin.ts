@@ -29,7 +29,7 @@ import {
 import { formatDeadline } from '../mail/format'
 import type { Mailer } from '../mail/mailer'
 import type { MailSettings } from '../mail/templates'
-import { qrBillData } from '../payment/qr-bill'
+import type { PaymentMethod } from '../payment/method'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import { catalogRoutes, catalogTitles } from './admin-catalog'
 import { layout, respond, selectInput, textInput } from './pages'
@@ -40,6 +40,8 @@ export interface AdminRouteOptions {
   repository: SlotsRepository
   admin: AdminRepository
   catalog: CatalogRepository
+  /** Asked whether payment is set up, for the overview. */
+  payment: PaymentMethod
   calendar: CalendarProvider
   /** Sends the login link; it only ever goes to the operator's own address. */
   mailer: Mailer
@@ -100,8 +102,9 @@ const en = {
     title: 'Overview',
     ok: 'Everything needed is set up.',
     todo: 'Still to do',
-    billOff: 'QR-bill: not active – account details are missing (Settings → Payment).',
-    billOn: 'QR-bill: active.',
+    billOff:
+      'Payment: not set up – confirmations announce the payment details separately (Settings → Payment).',
+    billOn: 'Payment: set up.',
     noTerms: 'No link to the terms and conditions.',
     noPrivacy: 'No link to the privacy policy.',
     roomsWithout: (rooms: string) => `Rooms without a calendar (count as occupied): ${rooms}`,
@@ -252,8 +255,9 @@ const de: typeof en = {
     title: 'Übersicht',
     ok: 'Alles Nötige ist eingerichtet.',
     todo: 'Noch zu erledigen',
-    billOff: 'QR-Rechnung: nicht aktiv – die Kontoangaben fehlen (Einstellungen → Bezahlung).',
-    billOn: 'QR-Rechnung: aktiv.',
+    billOff:
+      'Bezahlung: nicht eingerichtet – Zusagen kündigen die Zahlungsinformationen separat an (Einstellungen → Bezahlung).',
+    billOn: 'Bezahlung: eingerichtet.',
     noTerms: 'Kein Link zu den AGB.',
     noPrivacy: 'Kein Link zur Datenschutzerklärung.',
     roomsWithout: (rooms) => `Räume ohne Kalender (gelten als belegt): ${rooms}`,
@@ -428,9 +432,8 @@ function overviewPage(
   config: TenantConfig,
   settings: AdminSettings,
   sources: AdminCalendarSource[],
+  billActive: boolean,
 ): Page {
-  const billActive =
-    qrBillData(config.payee, { reference: 'A-0', amountRappen: 100, currency: 'CHF' }) !== null
   const withCalendar = new Set(sources.filter((s) => s.role === 'room').map((s) => s.roomId))
   const roomsWithout = roomLabels(config).filter(([id]) => !withCalendar.has(id))
   const availability = sources.filter((s) => s.role === 'own_availability')
@@ -907,7 +910,12 @@ export function adminRoute(options: AdminRouteOptions) {
     const sources = await options.admin.listCalendarSources(config.tenantId)
     return respond(
       c,
-      frame(t, locale, t.overview.title, overviewPage(t, config, settings, sources)),
+      frame(
+        t,
+        locale,
+        t.overview.title,
+        overviewPage(t, config, settings, sources, await options.payment.ready(config.tenantId)),
+      ),
     )
   })
 

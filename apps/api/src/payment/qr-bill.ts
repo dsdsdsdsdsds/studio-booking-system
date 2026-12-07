@@ -6,7 +6,21 @@ import {
   isIBANValid,
   isQRIBAN,
 } from 'swissqrbill/utils'
-import type { PayeeConfig } from '../slots/repository'
+
+/** Account and address printed on the QR-bill. */
+export interface PayeeConfig {
+  name: string
+  /** IBAN or QR-IBAN, as entered (validated when a bill is created). */
+  iban: string
+  street: string | null
+  buildingNumber: string | null
+  postalCode: string
+  city: string
+  /** Two-letter country code. */
+  country: string
+  /** VAT number and the rate contained in the prices (810 = 8.1 %); both or neither. */
+  vat: { number: string; rateBasisPoints: number } | null
+}
 
 /** What is encoded in the QR code and printed on the payment part. */
 export interface QrBillData {

@@ -6,6 +6,7 @@ import type { AdminSettings } from '../src/admin/repository'
 import { createApp } from '../src/app'
 import { signCustomerToken, signManageToken } from '../src/links/tokens'
 import { InMemoryMailer } from '../src/mail/mailer'
+import { QrBillPayment, payeeFromSettings } from '../src/payment/qr-bill-method'
 import { defaultFeeds, fresh, tenantConfig } from './fixtures'
 import { LINK_SECRET, MAIL_SETTINGS, requestDeps } from './requests.fixtures'
 
@@ -40,11 +41,13 @@ function storedSettings(overrides: Partial<AdminSettings> = {}): AdminSettings {
 }
 
 function setup(overrides: Partial<AdminSettings> = {}) {
+  const admin = new InMemoryAdminRepository('tenant-1', storedSettings(overrides))
   const context = requestDeps({
     config: tenantConfig(),
     feeds: { ...defaultFeeds(), 'feed-mojo-2': { ...fresh(), ok: false } },
+    // As in production: the QR-bill takes its payee from the settings the pages write.
+    payment: new QrBillPayment((tenantId) => admin.getSettings(tenantId).then(payeeFromSettings)),
   })
-  const admin = new InMemoryAdminRepository('tenant-1', storedSettings(overrides))
   const mailer = new InMemoryMailer()
   const app = createApp({
     ...context.deps,
@@ -265,7 +268,7 @@ describe('settings', () => {
   it('saves the payee of the QR-bill with VAT details', async () => {
     const { post, get, login, admin } = setup()
     await login()
-    expect(await (await get('/admin')).text()).toContain('QR-Rechnung: nicht aktiv')
+    expect(await (await get('/admin')).text()).toContain('Bezahlung: nicht eingerichtet')
     const response = await post('/admin/settings', {
       section: 'payment',
       payeeName: 'Pilates Beispiel',
@@ -286,6 +289,8 @@ describe('settings', () => {
       vatNumber: 'CHE-123.456.789 MWST',
       vatRateBasisPoints: 810,
     })
+    // The payment method picks the payee up from there.
+    expect(await (await get('/admin')).text()).toContain('Bezahlung: eingerichtet.')
   })
 
   it.each([
@@ -516,7 +521,7 @@ describe('overview', () => {
     const page = await (await get('/admin')).text()
     for (const expected of [
       'Noch zu erledigen',
-      'QR-Rechnung: nicht aktiv',
+      'Bezahlung: nicht eingerichtet',
       'Kein Link zu den AGB.',
       'Räume ohne Kalender (gelten als belegt): Zug – Studio Mojo – Raum 1',
       'Kein «Verfügbar»-Kalender für: Zug, Zürich',

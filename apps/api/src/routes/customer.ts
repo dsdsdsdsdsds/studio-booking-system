@@ -204,7 +204,12 @@ const TEXTS: Record<Locale, PageTexts> = {
   },
 }
 
-function customerPage(context: MailContext, now: number, notice: Page | ''): Page {
+function customerPage(
+  context: MailContext,
+  now: number,
+  notice: Page | '',
+  canInvoice: boolean,
+): Page {
   const { request, location, offer, studio, config } = context
   const locale = request.locale
   const t = TEXTS[locale]
@@ -306,7 +311,7 @@ function customerPage(context: MailContext, now: number, notice: Page | ''): Pag
           : ''
       }
       ${
-        invoiceAvailable(request, config)
+        canInvoice
           ? html`<h2>${t.invoiceTitle}</h2>
               <form method="post">
                 <input type="hidden" name="action" value="invoice" />
@@ -398,7 +403,8 @@ export function customerRoute(options: CustomerRouteOptions) {
         : failed
           ? html`<p class="notice error">${failed}</p>`
           : ''
-      return respond(c, customerPage(context, options.now(), notice))
+      const canInvoice = await invoiceAvailable(options, context.request, context.config)
+      return respond(c, customerPage(context, options.now(), notice, canInvoice))
     })
     .post(
       '/:token',

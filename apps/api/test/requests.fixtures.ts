@@ -1,3 +1,7 @@
+import type { PayeeConfig } from '../src/payment/qr-bill'
+import { QrBillPayment } from '../src/payment/qr-bill-method'
+import { noPayment } from '../src/payment/method'
+import type { PaymentMethod } from '../src/payment/method'
 import type { EpochMs, FeedSnapshot } from '@studio-booking/core'
 import { InMemoryCalendarProvider } from '../src/calendar/in-memory'
 import type { MailDeps } from '../src/mail/delivery'
@@ -18,7 +22,13 @@ export const MAIL_SETTINGS: MailSettings = {
 
 /** Service dependencies whose slots react to stored requests, with a controllable clock. */
 export function requestDeps(
-  options: { config?: TenantConfig; feeds?: Record<string, FeedSnapshot> } = {},
+  options: {
+    config?: TenantConfig
+    feeds?: Record<string, FeedSnapshot>
+    payment?: PaymentMethod
+    /** Shortcut: pay by QR-bill to this payee. */
+    payee?: PayeeConfig | null
+  } = {},
 ) {
   const config = options.config ?? tenantConfig()
   const clock = { now: NOW as EpochMs }
@@ -30,6 +40,9 @@ export function requestDeps(
     now: () => clock.now,
     requests,
     generateReference: () => `A-TEST${++counter}`,
+    payment:
+      options.payment ??
+      (options.payee ? new QrBillPayment(async () => options.payee ?? null) : noPayment),
   }
   const mailer = new InMemoryMailer()
   const mailDeps: MailDeps = {

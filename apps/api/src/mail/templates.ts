@@ -2,11 +2,10 @@ import { localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import type { MailKind, ProposalRecord, RequestRecord } from '../requests/repository'
 import type { LocationConfig, OfferConfig, StudioConfig, TenantConfig } from '../slots/repository'
-import { formatAppointment, formatDate, formatDeadline, formatMoney } from './format'
+import { formatAppointment, formatDeadline, formatMoney } from './format'
 import { buildCalendarEntry } from './ics'
 import type { MailAttachment, MailMessage } from './mailer'
-import { formatVatRate, includedVat, qrBillData } from '../payment/qr-bill'
-import type { QrBillDocument } from '../payment/qr-bill'
+import type { PaymentInstructions } from '../payment/method'
 
 /** Addresses and links that are the same for every e-mail of this instance. */
 export interface MailSettings {
@@ -36,8 +35,10 @@ export interface MailContext {
   manageUrl: string
   /** Link to the customer's own page: accept an alternative, cancel or withdraw. */
   customerUrl: string
-  /** QR-bill for the confirmation, created right before sending; `null` = none. */
-  bill: MailAttachment | null
+  /** How to pay, for the confirmation; from the payment method right before sending. */
+  payment: PaymentInstructions | null
+  /** Invoice showing the customer's address, for the e-mail that delivers it. */
+  invoice: MailAttachment | null
 }
 
 /**
@@ -56,8 +57,8 @@ interface Texts {
     mailSubject: (reference: string) => string
     mailIntro: (kind: string) => string
     mailOutro: (url: string) => string
-    billSubject: (reference: string) => string
-    billText: (reference: string, url: string) => string
+    paymentSubject: (reference: string) => string
+    paymentText: (reference: string, url: string) => string
     kinds: Record<MailKind, string>
   }
   languageName: string
@@ -92,24 +93,12 @@ interface Texts {
     addressSeparately: string
     calendarEntry: string
     paymentSeparately: string
-    paymentBill: (amount: string) => string
     paymentViaStudio: string
     cancellation: (hours: number) => string
     howToCancel: (url: string) => string
     calendarDescription: (reference: string) => string
   }
-  bill: {
-    title: string
-    filename: (reference: string) => string
-    invoiceDate: string
-    billedTo: string
-    terms: string
-    dueNow: string
-    paid: string
-    mailSubject: (reference: string) => string
-    mailIntro: string
-    priceWithVat: (amount: string, rate: string, vat: string) => string
-  }
+  invoice: { subject: (reference: string) => string; intro: string }
   declined: { subject: (reference: string) => string; intro: string }
   expired: { subject: (reference: string) => string; intro: string; apology: string }
   alternatives: {
@@ -171,9 +160,9 @@ const TEXTS: Record<Locale, Texts> = {
       mailIntro: (kind) =>
         `An e-mail could not be sent despite several attempts and is not tried again: ${kind}.`,
       mailOutro: (url) => `The request: ${url}`,
-      billSubject: (reference) => `QR-bill missing: request ${reference}`,
-      billText: (reference, url) =>
-        `The confirmation for request ${reference} went out without the QR-bill, because the bill could not be created. The customer was told that the payment details follow separately. Please check the account details: ${url}`,
+      paymentSubject: (reference) => `Payment details missing: request ${reference}`,
+      paymentText: (reference, url) =>
+        `An e-mail for request ${reference} went out without the payment details (or could not be sent at all), because they could not be created. In a confirmation the customer was told that the payment details follow separately. Please check the payment settings: ${url}`,
       kinds: {
         request_received_customer: 'acknowledgement to the customer',
         request_received_operator: 'notification of a new request to you',
@@ -222,25 +211,15 @@ const TEXTS: Record<Locale, Texts> = {
       addressSeparately: 'I will send you the exact address separately.',
       calendarEntry: 'You will find the appointment attached as a calendar entry (.ics).',
       paymentSeparately: 'You will receive the payment details separately.',
-      paymentBill: (amount) =>
-        `Payment: the QR-bill for ${amount} is attached (PDF) and due immediately. You can scan it with your banking app.`,
       paymentViaStudio: 'Payment is made directly through the studio.',
       cancellation: (hours) =>
         `Cancellation: free of charge up to ${hours} hours before the appointment; after that the full amount is due.`,
       howToCancel: (url) => `To cancel, use this link: ${url}`,
       calendarDescription: (reference) => `Request number ${reference}`,
     },
-    bill: {
-      title: 'Invoice',
-      filename: (reference) => `qr-bill-${reference}.pdf`,
-      invoiceDate: 'Invoice date',
-      billedTo: 'Billed to',
-      terms: 'Payment',
-      dueNow: 'Due immediately',
-      paid: 'Paid',
-      mailSubject: (reference) => `Your invoice for request ${reference}`,
-      mailIntro: 'As requested, you will find the invoice with your address attached (PDF).',
-      priceWithVat: (amount, rate, vat) => `${amount} incl. ${rate} % VAT (${vat})`,
+    invoice: {
+      subject: (reference) => `Your invoice for request ${reference}`,
+      intro: 'As requested, you will find the invoice with your address attached (PDF).',
     },
     declined: {
       subject: (reference) => `Your request ${reference}`,
@@ -319,9 +298,9 @@ const TEXTS: Record<Locale, Texts> = {
       mailIntro: (kind) =>
         `Eine E-Mail konnte trotz mehrerer Versuche nicht verschickt werden und wird nicht mehr versucht: ${kind}.`,
       mailOutro: (url) => `Die Anfrage: ${url}`,
-      billSubject: (reference) => `QR-Rechnung fehlt: Anfrage ${reference}`,
-      billText: (reference, url) =>
-        `Die Zusage zur Anfrage ${reference} ging ohne QR-Rechnung hinaus, weil die Rechnung nicht erzeugt werden konnte. Dem Kunden steht, dass die Zahlungsinformationen separat folgen. Bitte prüfe die Kontoangaben: ${url}`,
+      paymentSubject: (reference) => `Zahlungsinformationen fehlen: Anfrage ${reference}`,
+      paymentText: (reference, url) =>
+        `Eine E-Mail zur Anfrage ${reference} ging ohne Zahlungsinformationen hinaus (oder konnte gar nicht verschickt werden), weil diese nicht erzeugt werden konnten. In einer Zusage steht dem Kunden, dass die Zahlungsinformationen separat folgen. Bitte prüfe die Einstellungen zur Bezahlung: ${url}`,
       kinds: {
         request_received_customer: 'Eingangsbestätigung an den Kunden',
         request_received_operator: 'Benachrichtigung über eine neue Anfrage an dich',
@@ -370,25 +349,15 @@ const TEXTS: Record<Locale, Texts> = {
       addressSeparately: 'Die genaue Adresse teile ich dir separat mit.',
       calendarEntry: 'Den Termin findest du im Anhang als Kalendereintrag (.ics).',
       paymentSeparately: 'Die Zahlungsinformationen erhältst du separat.',
-      paymentBill: (amount) =>
-        `Bezahlung: Die QR-Rechnung über ${amount} findest du im Anhang (PDF), sie ist sofort fällig. Du kannst sie mit deiner E-Banking-App scannen.`,
       paymentViaStudio: 'Die Bezahlung erfolgt direkt über das Studio.',
       cancellation: (hours) =>
         `Absage: kostenlos bis ${hours} Stunden vor dem Termin, danach wird der volle Betrag fällig.`,
       howToCancel: (url) => `Absagen kannst du über diesen Link: ${url}`,
       calendarDescription: (reference) => `Anfragenummer ${reference}`,
     },
-    bill: {
-      title: 'Rechnung',
-      filename: (reference) => `qr-rechnung-${reference}.pdf`,
-      invoiceDate: 'Rechnungsdatum',
-      billedTo: 'Rechnung an',
-      terms: 'Zahlung',
-      dueNow: 'Sofort fällig',
-      paid: 'Bezahlt',
-      mailSubject: (reference) => `Deine Rechnung zur Anfrage ${reference}`,
-      mailIntro: 'Wie gewünscht findest du die Rechnung mit deiner Adresse im Anhang (PDF).',
-      priceWithVat: (amount, rate, vat) => `${amount} inkl. ${rate} % MWST (${vat})`,
+    invoice: {
+      subject: (reference) => `Deine Rechnung zur Anfrage ${reference}`,
+      intro: 'Wie gewünscht findest du die Rechnung mit deiner Adresse im Anhang (PDF).',
     },
     declined: {
       subject: (reference) => `Deine Anfrage ${reference}`,
@@ -641,9 +610,7 @@ function confirmed(context: MailContext): MailMessage | null {
       t.confirmed.calendarEntry,
       request.paymentStatus === 'not_applicable'
         ? t.confirmed.paymentViaStudio
-        : context.bill
-          ? t.confirmed.paymentBill(formatMoney(request.amountRappen, request.currency))
-          : t.confirmed.paymentSeparately,
+        : (context.payment?.text ?? t.confirmed.paymentSeparately),
       '',
       t.confirmed.cancellation(config.freeCancellationHours),
       t.confirmed.howToCancel(context.customerUrl),
@@ -651,114 +618,23 @@ function confirmed(context: MailContext): MailMessage | null {
     ),
     [
       { filename: 'termin.ics', content: entry, contentType: 'text/calendar; charset=utf-8' },
-      ...(context.bill ? [context.bill] : []),
+      ...(context.payment?.attachments ?? []),
     ],
   )
-}
-
-/**
- * The invoice with QR-bill for the customer, in their language – or `null` if the studio
- * charges, the payee is not set up or its account is not usable. Once paid, it comes without
- * the payment part.
- */
-export function confirmationBill(
-  context: MailContext,
-  now: number,
-): { filename: string; document: QrBillDocument } | null {
-  const { request, config, offer, location } = context
-  if (request.paymentStatus === 'not_applicable' || !config.payee) return null
-  const billing = request.billingAddress
-  const data = qrBillData(
-    config.payee,
-    request,
-    billing && request.customerName
-      ? {
-          name: request.customerName.slice(0, 70),
-          address: billing.street,
-          zip: billing.postalCode,
-          city: billing.city,
-          country: billing.country,
-        }
-      : undefined,
-  )
-  if (!data) return null
-  const locale = request.locale
-  const t = TEXTS[locale]
-  const { payee } = config
-  const price = formatMoney(request.amountRappen, request.currency)
-  const billedAddress = billing
-    ? [
-        billing.street,
-        (billing.country === 'CH' ? '' : billing.country + '-') +
-          billing.postalCode +
-          ' ' +
-          billing.city,
-      ]
-    : []
-  return {
-    filename: t.bill.filename(request.reference),
-    document: {
-      data,
-      language: locale === 'de' ? 'DE' : 'EN',
-      title: t.bill.title,
-      sender: [
-        payee.name,
-        [payee.street, payee.buildingNumber].filter(Boolean).join(' '),
-        `${payee.postalCode} ${payee.city}`,
-        payee.vat?.number ?? '',
-      ].filter((line) => line.length > 0),
-      rows: [
-        [
-          t.labels.offer,
-          `${localized(offer.name, offer.nameI18n, locale)} (${request.durationMinutes} ${t.minutes})`,
-        ],
-        [
-          t.labels.date,
-          formatAppointment(request.startsAt, request.endsAt, location.timezone, locale),
-        ],
-        [
-          t.labels.price,
-          payee.vat
-            ? t.bill.priceWithVat(
-                price,
-                formatVatRate(payee.vat.rateBasisPoints),
-                formatMoney(
-                  includedVat(request.amountRappen, payee.vat.rateBasisPoints),
-                  request.currency,
-                ),
-              )
-            : price,
-        ],
-        [t.labels.reference, request.reference],
-        [t.bill.invoiceDate, formatDate(now, location.timezone, locale)],
-        ...(request.customerName
-          ? [
-              [t.bill.billedTo, [request.customerName, ...billedAddress].join(', ')] as [
-                string,
-                string,
-              ],
-            ]
-          : []),
-        [t.bill.terms, request.paymentStatus === 'paid' ? t.bill.paid : t.bill.dueNow],
-      ],
-      paymentPart: request.paymentStatus === 'open',
-      createdAt: new Date(now),
-    },
-  }
 }
 
 /** The invoice again, now with the address the customer entered on their page. */
 function invoice(context: MailContext): MailMessage | null {
   const { request } = context
   // Without the attachment there is nothing to send.
-  if (!context.bill) return null
+  if (!context.invoice) return null
   const locale = request.locale
   const t = TEXTS[locale]
   return toCustomer(
     context,
-    t.bill.mailSubject(request.reference),
-    lines(t.greeting(request.customerName), '', t.bill.mailIntro, signOff(context, locale)),
-    [context.bill],
+    t.invoice.subject(request.reference),
+    lines(t.greeting(request.customerName), '', t.invoice.intro, signOff(context, locale)),
+    [context.invoice],
   )
 }
 
@@ -1008,12 +884,16 @@ export function deliveryAlert(
   }
 }
 
-/** Tells the operator that a confirmation went out without its QR-bill. */
-export function billAlert(locale: Locale, settings: MailSettings, reference: string): MailMessage {
+/** Tells the operator that payment details could not be produced for an e-mail. */
+export function paymentAlert(
+  locale: Locale,
+  settings: MailSettings,
+  reference: string,
+): MailMessage {
   const t = TEXTS[locale].alerts
   return {
     to: settings.operatorEmail,
-    subject: t.billSubject(reference),
-    text: t.billText(reference, adminUrl(settings, 'settings')),
+    subject: t.paymentSubject(reference),
+    text: t.paymentText(reference, adminUrl(settings, 'settings')),
   }
 }

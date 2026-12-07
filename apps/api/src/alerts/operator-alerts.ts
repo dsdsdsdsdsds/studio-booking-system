@@ -4,15 +4,15 @@ import type { AdminRepository } from '../admin/repository'
 import type { CalendarProvider, CalendarSource } from '../calendar/provider'
 import { manageUrl } from '../mail/delivery'
 import type { Mailer } from '../mail/mailer'
-import { billAlert, calendarAlert, deliveryAlert } from '../mail/templates'
+import { paymentAlert, calendarAlert, deliveryAlert } from '../mail/templates'
 import type { AlertCalendar, MailSettings } from '../mail/templates'
 import type { MailKind, RequestsRepository } from '../requests/repository'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 
 /**
  * Tells the operator about failures that would otherwise go unnoticed: calendars that cannot be
- * read (customers then simply see no free times), e-mails that were given up, confirmations
- * without their QR-bill. The messages go straight to the mailer, best effort – they are about
+ * read (customers then simply see no free times), e-mails that were given up, payment
+ * details that could not be produced. The messages go straight to the mailer, best effort – they are about
  * the system, not about a request, and must not depend on the outbox that may be the problem.
  */
 export interface AlertDeps {
@@ -164,8 +164,8 @@ export async function alertGivenUpMail(
   return sent
 }
 
-/** Tells the operator that a confirmation went out without its QR-bill. */
-export async function alertMissingBill(
+/** Tells the operator that payment details could not be produced for an e-mail. */
+export async function alertMissingPayment(
   deps: AlertDeps,
   tenantSlug: string,
   reference: string,
@@ -173,7 +173,7 @@ export async function alertMissingBill(
   const config = await deps.repository.loadTenantConfig(tenantSlug)
   if (!config) return false
   try {
-    await deps.mailer.send(billAlert(config.operatorLocale, deps.mail, reference))
+    await deps.mailer.send(paymentAlert(config.operatorLocale, deps.mail, reference))
     return true
   } catch {
     return false

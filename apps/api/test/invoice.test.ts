@@ -2,7 +2,8 @@ import { DAY } from '@studio-booking/core'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
 import { customerUrl, deliverMail, mailContext, manageUrl } from '../src/mail/delivery'
-import { confirmationBill } from '../src/mail/templates'
+import type { PayeeConfig } from '../src/payment/qr-bill'
+import { qrBillDocument } from '../src/payment/qr-bill-method'
 import {
   RequestError,
   applyRetention,
@@ -15,10 +16,16 @@ import type { TenantConfig } from '../src/slots/repository'
 import { NOW, tenantConfig } from './fixtures'
 import { LINK_SECRET, MAIL_SETTINGS, anna, requestDeps } from './requests.fixtures'
 
+/** A tenant and, separately, who is paid by QR-bill (`null` = payment not set up). */
+interface Setup {
+  config: TenantConfig
+  payee: PayeeConfig | null
+}
+
 // Example account from the SIX implementation guidelines, not a real one.
-function billingConfig(): TenantConfig {
+function billing(): Setup & { payee: PayeeConfig } {
   return {
-    ...tenantConfig(),
+    config: tenantConfig(),
     payee: {
       name: 'Pilates Beispiel',
       iban: 'CH58 0079 1123 0008 8901 2',
@@ -31,19 +38,22 @@ function billingConfig(): TenantConfig {
     },
   }
 }
+const noBilling = (): Setup => ({ config: tenantConfig(), payee: null })
 
 const input = { tenantSlug: 'default', requestId: 'request-1' }
 const address = { street: 'Seeweg 3', postalCode: '6300', city: 'Zug', country: 'CH' }
 
-async function confirmedRequest(config: TenantConfig = billingConfig()) {
-  const context = requestDeps({ config })
+async function confirmedRequest(setup: Setup = billing()) {
+  const context = requestDeps(setup)
   await submitRequest(context.deps, anna())
   await confirmRequest(context.deps, input)
   await deliverMail(context.mailDeps, 'default')
   context.mailer.sent.length = 0
   const document = async () => {
-    const mail = await mailContext(context.mailDeps, config, 'request-1')
-    return confirmationBill(mail!, context.clock.now)?.document
+    const mail = (await mailContext(context.mailDeps, setup.config, 'request-1'))!
+    const { config, request, offer, location } = mail
+    const now = context.clock.now
+    return qrBillDocument(setup.payee!, { config, request, offer, location, now })?.document
   }
   return { ...context, document }
 }
@@ -93,7 +103,7 @@ describe('invoice with the address of the customer', () => {
   })
 
   it('writes in English to a customer who used the English form', async () => {
-    const context = requestDeps({ config: billingConfig() })
+    const context = requestDeps(billing())
     await submitRequest(context.deps, anna({ locale: 'en' }))
     await confirmRequest(context.deps, input)
     await requestInvoice(context.deps, { ...input, address })
@@ -144,15 +154,15 @@ describe('invoice with the address of the customer', () => {
   })
 
   it('is only possible for a confirmed appointment that is paid directly', async () => {
-    const open = requestDeps({ config: billingConfig() })
+    const open = requestDeps(billing())
     await submitRequest(open.deps, anna())
     expect(await code(requestInvoice(open.deps, { ...input, address }))).toBe('not_open')
 
-    const withoutPayee = await confirmedRequest(tenantConfig())
+    const withoutPayee = await confirmedRequest(noBilling())
     expect(await code(requestInvoice(withoutPayee.deps, { ...input, address }))).toBe('not_open')
 
-    const viaStudio = billingConfig()
-    for (const location of viaStudio.locations) {
+    const viaStudio = billing()
+    for (const location of viaStudio.config.locations) {
       for (const studio of location.studios) studio.paymentRoute = 'via_studio'
     }
     const charged = await confirmedRequest(viaStudio)
@@ -180,8 +190,8 @@ describe('invoice with the address of the customer', () => {
 })
 
 describe('invoice form on the customer page', () => {
-  async function setup(config: TenantConfig = billingConfig(), confirm = true) {
-    const context = requestDeps({ config })
+  async function setup(tenant: Setup = billing(), confirm = true) {
+    const context = requestDeps(tenant)
     let kicks = 0
     const app = createApp({
       ...context.deps,
@@ -208,8 +218,8 @@ describe('invoice form on the customer page', () => {
 
   it('is offered only when an invoice is possible', async () => {
     expect(await (await setup()).page()).toContain('Rechnung mit deiner Adresse')
-    expect(await (await setup(billingConfig(), false)).page()).not.toContain('Rechnung mit')
-    expect(await (await setup(tenantConfig())).page()).not.toContain('Rechnung mit')
+    expect(await (await setup(billing(), false)).page()).not.toContain('Rechnung mit')
+    expect(await (await setup(noBilling())).page()).not.toContain('Rechnung mit')
   })
 
   it('stores the address on the button, sends the invoice and shows it to the operator', async () => {
