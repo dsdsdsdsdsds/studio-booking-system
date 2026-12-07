@@ -10,6 +10,7 @@ import {
   isNull,
   lte,
   notInArray,
+  or,
   sql,
 } from 'drizzle-orm'
 import type {
@@ -181,6 +182,29 @@ export class DrizzleRequestsRepository implements RequestsRepository {
       if (isReferenceCollision(error)) return { ok: false, reason: 'duplicate_reference' }
       throw error
     }
+  }
+
+  async listCurrent(
+    tenantId: string,
+    now: EpochMs,
+    alsoIds: readonly string[],
+  ): Promise<RequestRecord[]> {
+    const also = alsoIds.filter((id) => UUID.test(id))
+    const rows = await this.db
+      .select()
+      .from(requests)
+      .where(
+        and(
+          eq(requests.tenantId, tenantId),
+          or(
+            inArray(requests.status, ['requested', 'alternative_proposed']),
+            and(eq(requests.status, 'confirmed'), gt(requests.endsAt, new Date(now))),
+            ...(also.length > 0 ? [inArray(requests.id, also)] : []),
+          ),
+        ),
+      )
+      .orderBy(asc(requests.startsAt), asc(requests.id))
+    return rows.map(toRecord)
   }
 
   async findRequest(tenantId: string, id: string): Promise<RequestRecord | null> {

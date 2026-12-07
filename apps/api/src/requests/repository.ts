@@ -138,6 +138,12 @@ export interface RequestsRepository {
     notify?: MailKind[],
   ): Promise<CreateRequestResult>
   findRequest(tenantId: string, id: string): Promise<RequestRecord | null>
+  /**
+   * What the operator has on her plate: requests waiting for her or for the customer, and
+   * confirmed appointments that have not ended yet – plus the requests named in `alsoIds`
+   * (e.g. past appointments still to be paid). Earliest appointment first.
+   */
+  listCurrent(tenantId: string, now: EpochMs, alsoIds: readonly string[]): Promise<RequestRecord[]>
   /** Changes the status if it is still `change.from`, and logs the change. */
   changeStatus(tenantId: string, id: string, change: StatusChange): Promise<ChangeStatusResult>
   /** Alternatives proposed for a request, earliest first. */

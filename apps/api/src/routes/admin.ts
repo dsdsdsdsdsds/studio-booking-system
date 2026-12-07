@@ -30,8 +30,10 @@ import { formatDeadline } from '../mail/format'
 import type { Mailer } from '../mail/mailer'
 import type { MailSettings } from '../mail/templates'
 import type { Payments } from '../payment/payments'
+import type { RequestsRepository } from '../requests/repository'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import { catalogRoutes, catalogTitles } from './admin-catalog'
+import { requestsOverviewRoutes, requestsTitle } from './admin-requests'
 import { layout, respond, selectInput, textInput } from './pages'
 import type { Page } from './pages'
 import { RateLimiter } from './rate-limit'
@@ -40,6 +42,7 @@ export interface AdminRouteOptions {
   repository: SlotsRepository
   admin: AdminRepository
   catalog: CatalogRepository
+  requests: RequestsRepository
   /** Asked whether payment is set up, for the overview. */
   payment: Payments
   calendar: CalendarProvider
@@ -399,6 +402,7 @@ function frame(t: Texts, locale: Locale, title: string, body: Page, loggedIn = t
           ? html`<nav>
               <span>
                 <a href="/admin">${t.nav.overview}</a> ·
+                <a href="/admin/requests">${requestsTitle(locale)}</a> ·
                 <a href="/admin/settings">${t.nav.settings}</a> ·
                 <a href="/admin/calendars">${t.nav.calendars}</a> ·
                 <a href="/admin/studios">${catalogTitles(locale).studios}</a> ·
@@ -896,7 +900,27 @@ export function adminRoute(options: AdminRouteOptions) {
 
   app.route(
     '/',
+    requestsOverviewRoutes({
+      ...options,
+      load,
+      page: (c, locale, title, body) => respond(c, frame(TEXTS[locale], locale, title, body)),
+    }),
+  )
+  // How many confirmed appointments still lie ahead in a studio or room (warning before removal).
+  const appointmentsAhead = async (
+    tenantId: string,
+    where: { studioId?: string; roomId?: string },
+  ) =>
+    (await options.requests.listCurrent(tenantId, options.now(), [])).filter(
+      (r) =>
+        r.status === 'confirmed' &&
+        (where.studioId === undefined || r.studioId === where.studioId) &&
+        (where.roomId === undefined || r.roomId === where.roomId),
+    ).length
+  app.route(
+    '/',
     catalogRoutes({
+      appointmentsAhead,
       catalog: options.catalog,
       load,
       page: (c, locale, title, body, status) =>

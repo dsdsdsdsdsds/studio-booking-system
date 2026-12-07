@@ -144,7 +144,11 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     angezeigt oder ins Formular zurückgeschrieben. Darin eingehängt `admin-catalog.ts`: Standorte,
     Studios (inkl. Öffnungszeiten als Text je Wochentag, `parsePeriods`), Räume, Angebote –
     `CatalogRepository` (`src/admin/catalog.ts`, Postgres: `db/catalog-repository.ts`), Formulare
-    in `src/admin/catalog-forms.ts`; Entfernen nur über eine Bestätigungsseite.
+    in `src/admin/catalog-forms.ts`; Entfernen nur über eine Bestätigungsseite, die vor noch
+    bevorstehenden bestätigten Terminen warnt. `admin-requests.ts`: Übersicht `/admin/requests`
+    (A4) – wartet auf die Betreiberin (nach Frist), wartet auf den Kunden, kommende Termine,
+    noch nicht bezahlt; nur lesend, jede Zeile führt auf die Seite der Anfrage
+    (`RequestsRepository.listCurrent`).
     Gemeinsames Layout in `pages.ts`. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
     (POST, danach Redirect). Seite mit `no-store`, `no-referrer`, strikter CSP, ohne CORS.
   - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`,
@@ -223,9 +227,9 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
   Kein sichtbarer Text steht fest im Code ausserhalb der Wörterbücher: Formular
   `packages/widget/src/messages.ts`, E-Mails `apps/api/src/mail/templates.ts` (`TEXTS`), Seiten der
   Betreiberin `apps/api/src/routes/actions.ts`, des Kunden `routes/customer.ts`, der
-  Einstellungen `routes/admin.ts` und `routes/admin-catalog.ts` sowie des Bezahlteils
-  `payment/payments.ts` und `payment/qr-bill-method.ts` (je `TEXTS`). Neue Sprache = Eintrag
-  in diesen acht
+  Einstellungen `routes/admin.ts`, `routes/admin-catalog.ts` und `routes/admin-requests.ts`
+  sowie des Bezahlteils `payment/payments.ts` und `payment/qr-bill-method.ts` (je `TEXTS`).
+  Neue Sprache = Eintrag in diesen neun
   plus `LOCALES` (API: `src/i18n/locale.ts`, Enum `locale` im Schema). Deutsch: Du-Form,
   Schweizer Schreibweise («ss» statt «ß»). Jeder neue Text braucht beide Sprachen.
 - Prettier: keine Semikolons, einfache Anführungszeichen, 100 Zeichen. ESLint flat config.
@@ -325,9 +329,11 @@ Kalender.
   Rechnung mit Adresse, «bezahlt», Storno mit Rückerstattungshinweis). Kleine Änderung: Wird
   eine zu spät abgesagte Anfrage erst lange nachher bezahlt, zählt die Löschfrist ab der Absage,
   nicht mehr ab der Zahlung.
+- Übersicht der Anfragen (A4) und Warnung vor dem Entfernen eines Studios/Raums mit
+  bevorstehenden Terminen gebaut; Übersicht im mobilen Browser gegen lokales Postgres angesehen.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
-  Nuxt-Webseite (dort noch nie ausprobiert), Übersicht der Anfragen (A4).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 399, widget 30).
+  Nuxt-Webseite (dort noch nie ausprobiert).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 406, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

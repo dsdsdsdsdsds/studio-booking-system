@@ -27,6 +27,11 @@ import type { Page } from './pages'
 /** What the settings pages provide to the pages for studios, rooms and offers. */
 export interface CatalogRouteDeps {
   catalog: CatalogRepository
+  /** Confirmed appointments that have not ended yet in a studio or room. */
+  appointmentsAhead: (
+    tenantId: string,
+    where: { studioId?: string; roomId?: string },
+  ) => Promise<number>
   load: () => Promise<{ config: TenantConfig; locale: Locale }>
   /** Renders a page inside the frame of the settings pages. */
   page: (
@@ -110,6 +115,8 @@ const en = {
       `«${name}» is removed with its ${rooms} room(s) and their calendars. Requests and appointments stay, but no longer show this studio. This cannot be undone.`,
     removeConfirm: 'Remove studio for good',
   },
+  appointmentsAhead: (count: number) =>
+    `Careful: ${count} confirmed appointment(s) are still ahead here. They stay confirmed, but lose their place – tell these customers where to go, or cancel the appointments first.`,
   room: {
     titleNew: 'New room',
     titleEdit: 'Edit room',
@@ -209,6 +216,8 @@ const de: typeof en = {
       `«${name}» wird mit ${rooms} Raum/Räumen und deren Kalendern entfernt. Anfragen und Termine bleiben, zeigen dieses Studio aber nicht mehr. Das lässt sich nicht rückgängig machen.`,
     removeConfirm: 'Studio endgültig entfernen',
   },
+  appointmentsAhead: (count) =>
+    `Achtung: Hier stehen noch ${count} bestätigte Termine bevor. Sie bleiben bestätigt, verlieren aber ihren Ort – sag diesen Kunden, wohin sie kommen sollen, oder sage die Termine zuerst ab.`,
   room: {
     titleNew: 'Neuer Raum',
     titleEdit: 'Raum bearbeiten',
@@ -364,8 +373,9 @@ function roomForm(t: Texts, values: FormValues, errors: Errors, removeUrl: strin
     <p><a href="/admin/studios">${t.back}</a></p>`
 }
 
-function confirmRemoval(t: Texts, warning: string, button: string): Page {
-  return html`<p class="notice error">${warning}</p>
+function confirmRemoval(t: Texts, warning: string, button: string, ahead: number): Page {
+  return html`${ahead > 0 ? html`<p class="notice error">${t.appointmentsAhead(ahead)}</p>` : ''}
+    <p class="notice error">${warning}</p>
     <form method="post"><button type="submit">${button}</button></form>
     <p><a href="/admin/studios">${t.back}</a></p>`
 }
@@ -535,7 +545,7 @@ export function catalogRoutes(deps: CatalogRouteDeps) {
     )
   })
   app.get('/studios/:id/remove', async (c) => {
-    const { t, locale, studios } = await context()
+    const { t, locale, config, studios } = await context()
     const found = studios.find(({ studio }) => studio.id === c.req.param('id'))
     if (!found) return redirect(c, '/admin/studios?missing=1')
     return deps.page(
@@ -546,6 +556,7 @@ export function catalogRoutes(deps: CatalogRouteDeps) {
         t,
         t.studio.removeWarning(found.studio.name, found.studio.rooms.length),
         t.studio.removeConfirm,
+        await deps.appointmentsAhead(config.tenantId, { studioId: found.studio.id }),
       ),
     )
   })
@@ -602,7 +613,7 @@ export function catalogRoutes(deps: CatalogRouteDeps) {
     )
   })
   app.get('/rooms/:id/remove', async (c) => {
-    const { t, locale, rooms } = await context()
+    const { t, locale, config, rooms } = await context()
     const found = rooms.find(({ room }) => room.id === c.req.param('id'))
     if (!found) return redirect(c, '/admin/studios?missing=1')
     return deps.page(
@@ -613,6 +624,7 @@ export function catalogRoutes(deps: CatalogRouteDeps) {
         t,
         t.room.removeWarning(`${found.studio.name} – ${found.room.name}`),
         t.room.removeConfirm,
+        await deps.appointmentsAhead(config.tenantId, { roomId: found.room.id }),
       ),
     )
   })

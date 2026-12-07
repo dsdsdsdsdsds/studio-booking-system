@@ -226,7 +226,8 @@ gültig, einmal benutzbar); danach bleibt das Gerät 7 Tage angemeldet. Ohne `MA
 steht der Link in der Konsole der API. Wer dieses Postfach lesen kann, kann die Einstellungen
 ändern – das Postfach also gut schützen.
 
-Ebenfalls dort: Studios (Adresse, Öffnungszeiten, Zahlungsweg), Räume und Angebote (Preis,
+Unter `/admin/requests` steht die Übersicht aller offenen Anfragen, kommenden Termine und
+offenen Zahlungen. Ebenfalls dort: Studios (Adresse, Öffnungszeiten, Zahlungsweg), Räume und Angebote (Preis,
 Dauer, Übersetzung). Neue Standorte entstehen weiterhin über den Seed bzw. die Datenbank.
 
 Fällt etwas still aus, erhält die Betreiberin eine E-Mail: ein Kalender ist nicht mehr lesbar,

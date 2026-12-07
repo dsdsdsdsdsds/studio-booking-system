@@ -276,7 +276,8 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
         eindeutig lesbar ist, wird abgelehnt, nie geraten.
       - Studio oder Raum entfernen verlangt eine Bestätigung und löscht die zugehörigen
         Kalender mit; Anfragen und Termine bleiben, zeigen das Studio bzw. den Raum aber nicht
-        mehr. Vor dem Entfernen wird **nicht** geprüft, ob noch bestätigte Termine dort liegen.
+        mehr. Die Bestätigungsseite warnt, wenn dort noch bestätigte Termine bevorstehen
+        (Entscheid 2026-12-07: warnen, nicht sperren).
       - Angebote werden nie gelöscht, nur abgeschaltet; ein geänderter Preis gilt nur für neue
         Anfragen. Das Kürzel eines neuen Angebots entsteht aus dem Namen und ändert sich nicht.
       - Neue Standorte anlegen, Standort-Kürzel und Zeitzone: weiterhin nur in der Datenbank.
@@ -287,7 +288,8 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Sitzungen beendet ein neues `LINK_SIGNING_SECRET`.
     - Benutzte Anmeldelinks merkt sich nur die laufende Instanz (bei einem Neustart innerhalb
       der 15 Minuten wäre ein Link nochmals benutzbar).
-    - Die Übersicht (A4) aller offenen und kommenden Anfragen fehlt weiterhin.
+    - Die Übersicht (A4) ist seit 2026-12-07 gebaut (`/admin/requests`): wartet auf dich (nach
+      Frist sortiert), wartet auf den Kunden, kommende Termine, noch nicht bezahlt.
 
 34. **Meldungen bei Ausfällen (neu, 2026-12-07)** – die Betreiberin erhält eine E-Mail, wenn
     - ein **Kalender nicht lesbar** ist (kein erfolgreicher Abruf in der letzten Stunde – genau
