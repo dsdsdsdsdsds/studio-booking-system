@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DAY, DEFAULT_SETTINGS, HOUR, MINUTE, computeSlots } from '../src'
+import { DAY, DEFAULT_SETTINGS, HOUR, MINUTE, computeSlots, isFreeOfCommitments } from '../src'
 import type { Commitment } from '../src'
 import { NOW, daily, feed, input, iv, location, room, starts, zh } from './helpers'
 
@@ -776,5 +776,67 @@ describe('computeSlots – availability mode «unless blocked»', () => {
       ...['00:00', '00:30', '01:00', '01:30'],
       ...['03:00', '03:30', '04:00', '04:30', '05:00'],
     ])
+  })
+})
+
+describe('isFreeOfCommitments', () => {
+  const candidate = { locationId: 'zug', start: wed(10), end: wed(11) }
+  /** Hours may be given with halves (10.5 = 10:30). */
+  const half = (hour: number) => wed(Math.floor(hour), (hour % 1) * 60)
+  const at = (
+    locationId: string,
+    from: number,
+    to: number,
+    kind: Commitment['kind'] = 'confirmed',
+  ) => ({ locationId, start: half(from), end: half(to), kind }) satisfies Commitment
+  const free = (commitments: Commitment[], settings = DEFAULT_SETTINGS) =>
+    isFreeOfCommitments(candidate, commitments, NOW, settings)
+
+  it('is free without commitments and next to appointments at the same location', () => {
+    expect(free([])).toBe(true)
+    expect(free([at('zug', 9, 10), at('zug', 11, 12)])).toBe(true)
+  })
+
+  it('is not free if a confirmed appointment at the same location overlaps', () => {
+    expect(free([at('zug', 10, 11)])).toBe(false)
+    expect(free([at('zug', 9, 10.5)])).toBe(false)
+    expect(free([at('zug', 10.5, 12)])).toBe(false)
+  })
+
+  it('needs the travel buffer to appointments at another location', () => {
+    expect(free([at('zuerich', 7, 8)])).toBe(true) // ends 2 h before
+    expect(free([at('zuerich', 7, 8.5)])).toBe(false)
+    expect(free([at('zuerich', 13, 14)])).toBe(true) // starts 2 h after
+    expect(free([at('zuerich', 12.5, 14)])).toBe(false)
+    expect(free([at('zuerich', 12, 13)], { ...DEFAULT_SETTINGS, travelBufferMinutes: 60 })).toBe(
+      true,
+    )
+  })
+
+  it('ignores open requests unless they are set to hold their slot', () => {
+    const pending = { ...at('zug', 10, 11, 'pending'), expiresAt: NOW + HOUR }
+    expect(free([pending])).toBe(true)
+    expect(free([pending], holding)).toBe(false)
+    expect(free([{ ...pending, expiresAt: NOW }], holding)).toBe(true)
+  })
+
+  it('uses real time across the time change', () => {
+    // Sunday, 25 October 2026: 02:00–03:00 exists twice, so 01:00–04:00 lasts four hours.
+    const night = { locationId: 'zug', start: zh(2026, 10, 25, 4), end: zh(2026, 10, 25, 5) }
+    const before: Commitment = {
+      locationId: 'zuerich',
+      start: zh(2026, 10, 25, 0),
+      end: zh(2026, 10, 25, 1),
+      kind: 'confirmed',
+    }
+    // By the clock only 3 h lie between 01:00 and 04:00, in real time 4 h: a 3.5 h buffer fits.
+    const settings = { ...DEFAULT_SETTINGS, travelBufferMinutes: 210 }
+    expect(isFreeOfCommitments(night, [before], zh(2026, 10, 20), settings)).toBe(true)
+    expect(
+      isFreeOfCommitments(night, [before], zh(2026, 10, 20), {
+        ...settings,
+        travelBufferMinutes: 241,
+      }),
+    ).toBe(false)
   })
 })

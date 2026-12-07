@@ -49,6 +49,41 @@ export function roomFreeIntervals(
 }
 
 /**
+ * Time taken by commitments from the point of view of one location: appointments there, and
+ * appointments elsewhere widened by the travel buffer. Open requests only count if the settings
+ * let them hold their slot; expired ones never do.
+ */
+export function occupiedIntervals(
+  locationId: string,
+  commitments: readonly Commitment[],
+  now: EpochMs,
+  settings: Pick<AvailabilitySettings, 'travelBufferMinutes' | 'pendingRequestsBlock'>,
+): Interval[] {
+  const blocking = activeCommitments(commitments, now).filter(
+    (c) => c.kind === 'confirmed' || settings.pendingRequestsBlock,
+  )
+  const here = blocking.filter((c) => c.locationId === locationId)
+  const elsewhere = blocking.filter((c) => c.locationId !== locationId)
+  return union(here, expand(elsewhere, settings.travelBufferMinutes * MINUTE))
+}
+
+/**
+ * Whether an appointment can take place next to the given commitments (same rules as for
+ * offering slots). Used when a request is stored or confirmed, so that two appointments can
+ * never overlap or leave too little travel time, whatever was offered earlier.
+ */
+export function isFreeOfCommitments(
+  candidate: { locationId: string; start: EpochMs; end: EpochMs },
+  commitments: readonly Commitment[],
+  now: EpochMs,
+  settings: Pick<AvailabilitySettings, 'travelBufferMinutes' | 'pendingRequestsBlock'>,
+): boolean {
+  return occupiedIntervals(candidate.locationId, commitments, now, settings).every(
+    (taken) => taken.end <= candidate.start || taken.start >= candidate.end,
+  )
+}
+
+/**
  * Time in which the trainer can take an appointment at the location:
  * availability there (or any time, in mode `unless_blocked`), minus blockings, minus commitments (those at other locations
  * widened by the travel buffer).
@@ -73,12 +108,7 @@ export function trainerFreeIntervals(
         )
   const blocked = union(...input.blocked.map((feed) => feed.events))
 
-  const commitments = activeCommitments(input.commitments, now).filter(
-    (c) => c.kind === 'confirmed' || settings.pendingRequestsBlock,
-  )
-  const here = commitments.filter((c) => c.locationId === location.id)
-  const elsewhere = commitments.filter((c) => c.locationId !== location.id)
-  const occupied = union(here, expand(elsewhere, settings.travelBufferMinutes * MINUTE))
+  const occupied = occupiedIntervals(location.id, input.commitments, now, settings)
 
   return clip(subtract(subtract(available, blocked), occupied), window)
 }
