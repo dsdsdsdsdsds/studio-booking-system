@@ -37,7 +37,8 @@ async function seedTenant(db: Db): Promise<string> {
     const tenantId = tenant.id
 
     // Defaults from the Pflichtenheft, section 5 (column defaults).
-    await tx.insert(settings).values({ tenantId })
+    // The operator of this tenant works in German; customers get English unless they choose German.
+    await tx.insert(settings).values({ tenantId, operatorLocale: 'de' })
 
     const [zug, zuerich] = await tx
       .insert(locations)
@@ -87,6 +88,8 @@ async function seedTenant(db: Db): Promise<string> {
         tenantId,
         slug: 'einzelstunde',
         name: 'Einzelstunde',
+        // Placeholder translation, to be confirmed by the operator.
+        nameI18n: { en: 'Private session' },
         durationMinutes: 60,
         priceRappen: 14_000,
       },

@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { Translations } from '../i18n/locale'
 
 /*
  * Every table carries `tenant_id` (Pflichtenheft, section 13). For now there is one tenant;
@@ -51,6 +52,8 @@ export const mailKind = pgEnum('mail_kind', [
   'request_declined_customer',
   'request_expired_customer',
 ])
+/** Languages of form, e-mails and operator pages (see `src/i18n/locale.ts`). */
+export const locale = pgEnum('locale', ['en', 'de'])
 export const mailStatus = pgEnum('mail_status', ['pending', 'sent', 'failed'])
 /** `not_applicable` = paid via the studio, no payment status kept here. */
 export const paymentStatus = pgEnum('payment_status', ['not_applicable', 'open', 'paid'])
@@ -91,6 +94,11 @@ export const settings = pgTable('settings', {
   /** Whether an open request holds its slot until it expires; otherwise only confirmations block. */
   pendingRequestsBlock: boolean('pending_requests_block').notNull().default(false),
   requestExpiryHours: integer('request_expiry_hours').notNull().default(24),
+  /** Language of the operator's notifications and pages. */
+  operatorLocale: locale('operator_locale').notNull().default('en'),
+  /** Links shown in the form next to the consent (K6); `null` = no link. */
+  privacyUrl: text('privacy_url'),
+  termsUrl: text('terms_url'),
   /** Personal data of requests is removed this many days after the appointment or last status change. */
   retentionDays: integer('retention_days').notNull().default(60),
   updatedAt: updatedAt(),
@@ -125,6 +133,11 @@ export const studios = pgTable(
     address: text('address'),
     /** Approximate location shown with every slot (quarter, walking distance to the station). */
     areaDescription: text('area_description'),
+    /** Translations of `areaDescription` per language; the base text is the fallback. */
+    areaDescriptionI18n: jsonb('area_description_i18n')
+      .$type<Translations>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     bookingSystem: bookingSystem('booking_system').notNull(),
     bookingPortalUrl: text('booking_portal_url'),
     /** Lower number wins when several studios are free. */
@@ -164,6 +177,11 @@ export const offers = pgTable(
     tenantId: tenantId(),
     slug: text('slug').notNull(),
     name: text('name').notNull(),
+    /** Translations of `name` per language; the base text is the fallback. */
+    nameI18n: jsonb('name_i18n')
+      .$type<Translations>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     durationMinutes: integer('duration_minutes').notNull(),
     priceRappen: integer('price_rappen').notNull(),
     currency: text('currency').notNull().default('CHF'),
@@ -229,6 +247,8 @@ export const requests = pgTable(
     customerEmail: text('customer_email'),
     customerPhone: text('customer_phone'),
     message: text('message'),
+    /** Language the customer used; their e-mails are written in it. */
+    locale: locale('locale').notNull().default('en'),
     /** Set when the retention run has removed the personal data that is no longer needed. */
     personalDataRemovedAt: timestamp('personal_data_removed_at', { withTimezone: true }),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),

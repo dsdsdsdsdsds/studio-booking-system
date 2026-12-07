@@ -70,6 +70,7 @@ describe('submitRequest', () => {
         customerEmail: 'anna@example.test',
         customerPhone: '+41 79 000 00 00',
         message: 'Rückenprobleme',
+        locale: 'de',
         personalDataRemovedAt: null,
         startsAt: wed(10),
         endsAt: wed(11),
@@ -85,6 +86,15 @@ describe('submitRequest', () => {
     expect(requests.events).toEqual([
       { requestId: 'request-1', fromStatus: null, toStatus: 'requested', note: null, at: NOW },
     ])
+  })
+
+  it('defaults to English and translates the offer name in the receipt', async () => {
+    const { deps, requests } = requestDeps()
+    const { locale: _german, ...withoutLocale } = anna()
+    const receipt = await submitRequest(deps, withoutLocale)
+    expect(receipt.offer.name).toBe('Private session')
+    expect(requests.requests[0]?.locale).toBe('en')
+    void _german
   })
 
   it('uses duration and price of the offer and the room that is free', async () => {

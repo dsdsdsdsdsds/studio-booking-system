@@ -1,4 +1,5 @@
 import type { Commitment, EpochMs, Interval } from '@studio-booking/core'
+import type { Locale } from '../i18n/locale'
 
 export type RequestStatus =
   'requested' | 'confirmed' | 'declined' | 'alternative_proposed' | 'expired' | 'cancelled'
@@ -29,6 +30,8 @@ export interface RequestRecord {
   customerEmail: string | null
   customerPhone: string | null
   message: string | null
+  /** Language the customer used; their e-mails are written in it. */
+  locale: Locale
   personalDataRemovedAt: EpochMs | null
   startsAt: EpochMs
   endsAt: EpochMs

@@ -43,6 +43,13 @@
       "when": 1796635311885,
       "tag": "0005_cloudy_shocker",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796637581778,
+      "tag": "0006_reflective_giant_girl",
+      "breakpoints": true
     }
   ]
 }

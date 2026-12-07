@@ -59,6 +59,7 @@ export function anna(overrides: Partial<SubmitRequestInput> = {}): SubmitRequest
     name: 'Anna Muster',
     email: 'anna@example.test',
     phone: '+41 79 000 00 00',
+    locale: 'de',
     ...overrides,
   }
 }

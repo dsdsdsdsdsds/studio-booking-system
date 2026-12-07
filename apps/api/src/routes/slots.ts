@@ -1,5 +1,6 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
+import { resolveLocale } from '../i18n/locale'
 import { SlotsQueryError, getSlots } from '../slots/service'
 import type { SlotsErrorCode, SlotsQuery, SlotsServiceDeps } from '../slots/service'
 import { slotsQuerySchema } from './slots.schema'
@@ -33,10 +34,11 @@ export function slotsRoute(options: SlotsRouteOptions) {
       }
     }),
     async (c) => {
-      const { locations, offer, from, to } = c.req.valid('query')
+      const { locations, offer, from, to, locale } = c.req.valid('query')
       const query: SlotsQuery = {
         tenantSlug: options.tenantSlug,
         offer,
+        locale: resolveLocale(locale),
         ...(locations ? { locations } : {}),
         ...(from !== undefined ? { from } : {}),
         ...(to !== undefined ? { to } : {}),

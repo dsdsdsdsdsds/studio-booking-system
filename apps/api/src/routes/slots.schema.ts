@@ -19,6 +19,8 @@ export const slotsQuerySchema = z.object({
   offer: z.string().regex(slug, 'invalid offer'),
   from: z.string().max(40).optional(),
   to: z.string().max(40).optional(),
+  /** Language of translated texts; unknown values fall back to English. */
+  locale: z.string().max(20).optional(),
 })
 
 export type SlotsQueryInput = z.infer<typeof slotsQuerySchema>

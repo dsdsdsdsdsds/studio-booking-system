@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { resolveLocale } from '../i18n/locale'
 import { RequestError, submitRequest } from '../requests/service'
 import type { RequestsServiceDeps } from '../requests/service'
 import { SlotsQueryError } from '../slots/service'
@@ -78,6 +79,7 @@ export function requestsRoute(options: RequestsRouteOptions) {
           name: body.name,
           email: body.email,
           phone: body.phone,
+          locale: resolveLocale(body.locale),
           ...(body.message !== undefined ? { message: body.message } : {}),
         })
         const { created, ...publicReceipt } = receipt

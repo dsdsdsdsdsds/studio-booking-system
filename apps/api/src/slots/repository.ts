@@ -1,10 +1,13 @@
 import type { AvailabilitySettings, Commitment, Interval, OpeningHours } from '@studio-booking/core'
 import type { CalendarSource } from '../calendar/provider'
+import type { Locale, Translations } from '../i18n/locale'
 
 export interface OfferConfig {
   id: string
   slug: string
   name: string
+  /** Translations of `name`; the base name is the fallback. */
+  nameI18n: Translations
   durationMinutes: number
   priceRappen: number
   currency: string
@@ -30,6 +33,7 @@ export interface StudioConfig {
   priority: number
   /** Approximate location shown before the confirmation (K8); never the address. */
   areaDescription: string | null
+  areaDescriptionI18n: Translations
   openingHours: OpeningHours[]
   /** `via_studio` = the studio charges the customer; no payment status is kept here. */
   paymentRoute: 'direct' | 'via_studio'
@@ -58,6 +62,11 @@ export interface TenantConfig {
   requestExpiryHours: number
   /** Personal data of requests is removed after this many days (see `removePersonalData`). */
   retentionDays: number
+  /** Language of the operator's notifications and pages. */
+  operatorLocale: Locale
+  /** Links shown in the form next to the consent (K6). */
+  privacyUrl: string | null
+  termsUrl: string | null
   offers: OfferConfig[]
   /** In display order. */
   locations: LocationConfig[]

@@ -57,20 +57,20 @@ describe('manage link tokens', () => {
 
 describe('formatting for e-mails', () => {
   it('writes appointments and deadlines in Swiss German', () => {
-    expect(formatAppointment(wed(10), wed(11, 30), TZ)).toBe(
+    expect(formatAppointment(wed(10), wed(11, 30), TZ, 'de')).toBe(
       'Mittwoch, 9. Dezember 2026, 10:00–11:30 Uhr',
     )
-    expect(formatDeadline(zh(2026, 7, 1, 8), TZ)).toBe('Mittwoch, 1. Juli 2026, 08:00 Uhr')
+    expect(formatDeadline(zh(2026, 7, 1, 8), TZ, 'de')).toBe('Mittwoch, 1. Juli 2026, 08:00 Uhr')
   })
 
   it('uses the local time on both sides of the time change', () => {
     // 07:00 UTC is 09:00 in summer and 08:00 in winter.
-    expect(formatAppointment(Date.UTC(2026, 9, 24, 7), Date.UTC(2026, 9, 24, 8), TZ)).toContain(
-      '09:00–10:00',
-    )
-    expect(formatAppointment(Date.UTC(2026, 9, 26, 7), Date.UTC(2026, 9, 26, 8), TZ)).toContain(
-      '08:00–09:00',
-    )
+    expect(
+      formatAppointment(Date.UTC(2026, 9, 24, 7), Date.UTC(2026, 9, 24, 8), TZ, 'de'),
+    ).toContain('09:00–10:00')
+    expect(
+      formatAppointment(Date.UTC(2026, 9, 26, 7), Date.UTC(2026, 9, 26, 8), TZ, 'de'),
+    ).toContain('08:00–09:00')
   })
 
   it('writes money with two decimals', () => {
@@ -365,5 +365,100 @@ describe('loadEnv (e-mail settings)', () => {
     expect(() => loadEnv({ ...base, LINK_SIGNING_SECRET: 'short' })).toThrow()
     expect(() => loadEnv({ ...base, OPERATOR_EMAIL: 'not-an-address' })).toThrow()
     expect(() => loadEnv({ ...base, PUBLIC_API_URL: 'api.example.test' })).toThrow()
+  })
+})
+
+describe('languages', () => {
+  it('writes to the customer in English by default, to the operator in her language', async () => {
+    const { deps, mailDeps, mailer } = requestDeps()
+    await submitRequest(deps, anna({ locale: 'en', message: 'Back pain' }))
+    await confirmRequest(deps, input)
+    await deliverMail(mailDeps, 'default')
+    const [received, operator, confirmed] = mailer.sent
+
+    expect(received!.subject).toBe('Your request A-TEST1 has been received')
+    expect(received!.text).toBe(
+      [
+        'Hello Anna Muster',
+        '',
+        'Thank you for your request. I have received it, but it is not confirmed yet.',
+        '',
+        '  Offer:           Private session (60 min)',
+        '  Date:            Wednesday, 9 December 2026, 10:00–11:00',
+        '  Location:        Zug (5 minutes on foot from Zug station)',
+        '  Price:           CHF 140.00',
+        '  Request number:  A-TEST1',
+        '',
+        'I will get back to you by Tuesday, 8 December 2026, 08:00.',
+        'The appointment is only fixed once I confirm it; until then the time may still be given to someone else.',
+        'You will receive the exact address with the confirmation.',
+        '',
+        'Kind regards',
+        'Pilates Beispiel',
+      ].join('\n'),
+    )
+    // No German left in an English e-mail.
+    expect(received!.text + confirmed!.text).not.toMatch(/Anfrage|Termin|Uhr|Einzelstunde|Grüsse/)
+
+    expect(confirmed!.subject).toBe(
+      'Confirmed: Private session on Wednesday, 9 December 2026, 10:00–11:00',
+    )
+    expect(confirmed!.text).toContain('Your appointment is confirmed.')
+    expect(confirmed!.text).toContain('Studio Mojo, Musterstrasse 1, 6300 Zug')
+    expect(confirmed!.attachments![0]!.content).toContain(
+      'SUMMARY:Private session – Pilates Beispiel',
+    )
+
+    // The operator of this tenant reads German, and learns which language the customer used.
+    expect(operator!.subject).toContain('Neue Anfrage A-TEST1: Einzelstunde, Zug')
+    expect(operator!.text).toContain('Sprache des Kunden im Formular: English.')
+    expect(operator!.text).toContain('Back pain')
+  })
+
+  it("writes refusal and expiry notice in the customer's language", async () => {
+    const { deps, mailDeps, mailer, clock } = requestDeps()
+    await submitRequest(deps, anna({ locale: 'en' }))
+    await submitRequest(deps, anna({ locale: 'en', email: 'ben@example.test', start: wed(11) }))
+    await declineRequest(deps, { ...input, reason: 'Fully booked that day.' })
+    clock.now = NOW + 24 * HOUR
+    await expireRequests(deps, 'default')
+    await deliverMail(mailDeps, 'default')
+    const declined = mailer.sent.find((m) => m.subject === 'Your request A-TEST1')
+    expect(declined?.text).toContain('Unfortunately I cannot confirm the requested appointment')
+    expect(declined?.text).toContain('Fully booked that day.')
+    expect(declined?.text).toContain('You can make a new request at any time here:')
+    const expired = mailer.sent.find((m) => m.subject === 'Your request A-TEST2 has expired')
+    expect(expired?.text).toContain('could not be confirmed in time')
+  })
+
+  it('writes to an English-speaking operator in English', async () => {
+    const config = tenantConfig()
+    config.operatorLocale = 'en'
+    const { deps, mailDeps, mailer } = requestDeps({ config })
+    await submitRequest(deps, anna())
+    await deliverMail(mailDeps, 'default')
+    const operator = mailer.sent[1]!
+    expect(operator.subject).toBe(
+      'New request A-TEST1: Private session, Zug, Wednesday, 9 December 2026, 10:00–11:00',
+    )
+    for (const expected of [
+      'New request through the form.',
+      'The customer used the form in Deutsch.',
+      'Intended studio: Studio Mojo, Raum 1',
+      'Please book the studio first, then confirm.',
+      'Confirm: https://api.example.test/a/',
+      'Decline: https://api.example.test/a/',
+    ]) {
+      expect(operator.text).toContain(expected)
+    }
+    // The customer chose German and gets German.
+    expect(mailer.sent[0]!.subject).toBe('Deine Anfrage A-TEST1 ist eingegangen')
+  })
+
+  it('formats dates per language', () => {
+    expect(formatAppointment(wed(10), wed(11, 30), TZ, 'en')).toBe(
+      'Wednesday, 9 December 2026, 10:00–11:30',
+    )
+    expect(formatDeadline(zh(2026, 7, 1, 8), TZ, 'en')).toBe('Wednesday, 1 July 2026, 08:00')
   })
 })

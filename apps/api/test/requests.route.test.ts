@@ -48,7 +48,7 @@ describe('POST /v1/requests', () => {
       location: { slug: 'zug', name: 'Zug' },
       offer: {
         slug: 'einzelstunde',
-        name: 'Einzelstunde',
+        name: 'Private session',
         durationMinutes: 60,
         priceRappen: 14_000,
         currency: 'CHF',
@@ -60,7 +60,18 @@ describe('POST /v1/requests', () => {
       customerName: 'Anna Muster',
       message: 'Ich freue mich.',
       status: 'requested',
+      locale: 'en',
     })
+  })
+
+  it('stores the language of the form and answers in it', async () => {
+    const { post, requests } = setup()
+    const response = await post({ ...validBody, locale: 'de-CH' })
+    expect(((await response.json()) as { offer: { name: string } }).offer.name).toBe('Einzelstunde')
+    expect(requests.requests[0]?.locale).toBe('de')
+
+    await post({ ...validBody, email: 'b@example.test', locale: 'xx' })
+    expect(requests.requests[1]?.locale).toBe('en')
   })
 
   it('accepts the start exactly as GET /v1/slots returns it', async () => {

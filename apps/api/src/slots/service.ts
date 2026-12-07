@@ -1,6 +1,8 @@
 import { DAY, MINUTE, computeSlots, toZonedParts, zonedToUtc } from '@studio-booking/core'
 import type { EpochMs, FeedSnapshot, Interval, LocationInput, Slot } from '@studio-booking/core'
 import type { CalendarProvider, CalendarSource } from '../calendar/provider'
+import { DEFAULT_LOCALE, localized } from '../i18n/locale'
+import type { Locale } from '../i18n/locale'
 import type { LocationConfig, OfferConfig, SlotsRepository, TenantConfig } from './repository'
 
 export interface SlotsQuery {
@@ -13,6 +15,8 @@ export interface SlotsQuery {
   from?: string
   /** Same formats; a plain date includes that whole day. Default: end of the booking horizon. */
   to?: string
+  /** Language of translated texts (offer name, approximate location). Default: English. */
+  locale?: Locale
 }
 
 export interface SlotDto {
@@ -201,14 +205,20 @@ export async function searchSlots(
 }
 
 /** Public representation of a slot; never contains the studio address (K8). */
-export function toSlotDto(slot: Slot, location: LocationConfig): SlotDto {
+export function toSlotDto(
+  slot: Slot,
+  location: LocationConfig,
+  locale: Locale = DEFAULT_LOCALE,
+): SlotDto {
   const studio = location.studios.find((s) => s.id === slot.studioId)
   return {
     start: new Date(slot.start).toISOString(),
     end: new Date(slot.end).toISOString(),
     localStart: formatLocal(slot.start, location.timezone),
     location: location.slug,
-    area: studio?.areaDescription ?? null,
+    area: studio?.areaDescription
+      ? localized(studio.areaDescription, studio.areaDescriptionI18n, locale)
+      : null,
     studioId: slot.studioId,
     roomId: slot.roomId,
   }
@@ -225,12 +235,13 @@ export async function getSlots(deps: SlotsServiceDeps, query: SlotsQuery): Promi
     }),
   )
 
+  const locale = query.locale ?? DEFAULT_LOCALE
   const byId = new Map(locations.map((l) => [l.id, l]))
   return {
     timezone: config.timezone,
     offer: {
       slug: offer.slug,
-      name: offer.name,
+      name: localized(offer.name, offer.nameI18n, locale),
       durationMinutes: offer.durationMinutes,
       priceRappen: offer.priceRappen,
       currency: offer.currency,
@@ -238,6 +249,6 @@ export async function getSlots(deps: SlotsServiceDeps, query: SlotsQuery): Promi
     locations: locations.map((l) => ({ slug: l.slug, name: l.name })),
     from: new Date(range.start).toISOString(),
     to: new Date(range.end).toISOString(),
-    slots: slots.map((slot) => toSlotDto(slot, byId.get(slot.locationId)!)),
+    slots: slots.map((slot) => toSlotDto(slot, byId.get(slot.locationId)!, locale)),
   }
 }

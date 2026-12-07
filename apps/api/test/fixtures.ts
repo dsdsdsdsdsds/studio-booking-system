@@ -56,11 +56,16 @@ export function tenantConfig(): TenantConfig {
     settings: DEFAULT_SETTINGS,
     requestExpiryHours: 24,
     retentionDays: 60,
+    // The existing tests read German texts; English (the default) is covered separately.
+    operatorLocale: 'de',
+    privacyUrl: 'https://www.example.test/datenschutz',
+    termsUrl: null,
     offers: [
       {
         id: 'o1',
         slug: 'assessment',
         name: 'Assessment',
+        nameI18n: {},
         durationMinutes: 90,
         priceRappen: 18_000,
         currency: 'CHF',
@@ -70,6 +75,7 @@ export function tenantConfig(): TenantConfig {
         id: 'o2',
         slug: 'einzelstunde',
         name: 'Einzelstunde',
+        nameI18n: { en: 'Private session' },
         durationMinutes: 60,
         priceRappen: 14_000,
         currency: 'CHF',
@@ -79,6 +85,7 @@ export function tenantConfig(): TenantConfig {
         id: 'o3',
         slug: 'trainingsgruppe',
         name: 'Trainingsgruppe',
+        nameI18n: {},
         durationMinutes: 60,
         priceRappen: 4_000,
         currency: 'CHF',
@@ -101,6 +108,7 @@ export function tenantConfig(): TenantConfig {
             bookingPortalUrl: 'https://portal.example.test/mojo',
             priority: 1,
             areaDescription: '5 Gehminuten vom Bahnhof Zug',
+            areaDescriptionI18n: { en: '5 minutes on foot from Zug station' },
             openingHours,
             paymentRoute: 'direct',
             rooms: [
@@ -135,6 +143,7 @@ export function tenantConfig(): TenantConfig {
             bookingPortalUrl: null,
             priority: 1,
             areaDescription: null,
+            areaDescriptionI18n: {},
             openingHours,
             paymentRoute: 'direct',
             rooms: [

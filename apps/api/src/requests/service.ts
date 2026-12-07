@@ -1,5 +1,7 @@
 import { DAY, HOUR, MINUTE, isFreeOfCommitments } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
+import { DEFAULT_LOCALE, localized } from '../i18n/locale'
+import type { Locale } from '../i18n/locale'
 import type { LocationConfig, OfferConfig, TenantConfig } from '../slots/repository'
 import { SlotsQueryError, formatLocal, searchSlots } from '../slots/service'
 import type { SlotsServiceDeps } from '../slots/service'
@@ -49,6 +51,8 @@ export interface SubmitRequestInput {
   email: string
   phone: string
   message?: string
+  /** Language the customer used; default English. */
+  locale?: Locale
 }
 
 /** What the customer gets back; never contains the studio address (K8) or internal IDs. */
@@ -92,7 +96,7 @@ function receipt(
     location: { slug: location.slug, name: location.name },
     offer: {
       slug: offer.slug,
-      name: offer.name,
+      name: localized(offer.name, offer.nameI18n, request.locale),
       durationMinutes: request.durationMinutes,
       priceRappen: request.amountRappen,
       currency: request.currency,
@@ -164,6 +168,7 @@ export async function submitRequest(
         customerEmail: input.email,
         customerPhone: input.phone,
         message: input.message === undefined || input.message === '' ? null : input.message,
+        locale: input.locale ?? DEFAULT_LOCALE,
         startsAt: slot.start,
         endsAt: slot.end,
         durationMinutes: offer.durationMinutes,

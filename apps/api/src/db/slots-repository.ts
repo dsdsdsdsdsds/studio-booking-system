@@ -64,10 +64,14 @@ export class DrizzleSlotsRepository implements SlotsRepository {
       },
       requestExpiryHours: rules.requestExpiryHours,
       retentionDays: rules.retentionDays,
+      operatorLocale: rules.operatorLocale,
+      privacyUrl: rules.privacyUrl,
+      termsUrl: rules.termsUrl,
       offers: offerRows.map((offer) => ({
         id: offer.id,
         slug: offer.slug,
         name: offer.name,
+        nameI18n: offer.nameI18n,
         durationMinutes: offer.durationMinutes,
         priceRappen: offer.priceRappen,
         currency: offer.currency,
@@ -96,6 +100,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
             bookingPortalUrl: studio.bookingPortalUrl,
             priority: studio.priority,
             areaDescription: studio.areaDescription,
+            areaDescriptionI18n: studio.areaDescriptionI18n,
             openingHours: studio.openingHours,
             paymentRoute: studio.paymentRoute,
             rooms: roomRows

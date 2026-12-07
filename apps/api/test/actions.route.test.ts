@@ -3,20 +3,24 @@ import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
 import { manageUrl } from '../src/mail/delivery'
 import { submitRequest } from '../src/requests/service'
-import { NOW, wed } from './fixtures'
+import { NOW, tenantConfig, wed } from './fixtures'
 import { LINK_SECRET, MAIL_SETTINGS, anna, requestDeps } from './requests.fixtures'
 
-async function setup() {
-  const context = requestDeps()
-  let kicks = 0
-  const app = createApp({
+function buildApp(context: ReturnType<typeof requestDeps>, onMailQueued?: () => void) {
+  return createApp({
     ...context.deps,
     tenantSlug: 'default',
     corsOrigins: ['https://example.test'],
     mail: MAIL_SETTINGS,
     linkSecret: LINK_SECRET,
-    onMailQueued: () => kicks++,
+    ...(onMailQueued ? { onMailQueued } : {}),
   })
+}
+
+async function setup() {
+  const context = requestDeps()
+  let kicks = 0
+  const app = buildApp(context, () => kicks++)
   await submitRequest(context.deps, anna({ message: '<b>Hallo</b> & Grüsse' }))
   const path = new URL(manageUrl(context.requests.requests[0]!, context.mailDeps)).pathname
   const get = (suffix = '') => app.request(`${path}${suffix}`)
@@ -155,5 +159,46 @@ describe('operator pages behind the signed link', () => {
 
     clock.now = wed(11) + 91 * 24 * HOUR
     expect((await app.request(path)).status).toBe(404)
+  })
+
+  it('shows the language the customer used', async () => {
+    const { get } = await setup()
+    expect(await (await get()).text()).toContain('Deutsch')
+  })
+})
+
+describe('operator pages in English', () => {
+  it('uses the language of the operator, English by default', async () => {
+    const config = tenantConfig()
+    config.operatorLocale = 'en'
+    const context = requestDeps({ config })
+    const app = buildApp(context)
+    await submitRequest(context.deps, anna({ locale: 'en' }))
+    const path = new URL(manageUrl(context.requests.requests[0]!, context.mailDeps)).pathname
+    const page = await (await app.request(path)).text()
+    for (const expected of [
+      '<html lang="en">',
+      'Request A-TEST1',
+      'Open – waiting for your answer',
+      'Private session (60 min)',
+      'Wednesday, 9 December 2026, 10:00–11:00',
+      'Book the studio',
+      'Confirm',
+      'Decline',
+    ]) {
+      expect(page).toContain(expected)
+    }
+    expect(page).not.toMatch(/Bestätigen|Ablehnen|Anfrage/)
+
+    const response = await app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'action=confirm',
+    })
+    expect(response.status).toBe(303)
+    const done = await (await app.request(`${path}?done=confirmed`)).text()
+    expect(done).toContain('The request is confirmed.')
+    expect(done).toContain('Mark as paid')
+    expect(await (await app.request('/a/nonsense')).text()).toContain('This link is invalid')
   })
 })

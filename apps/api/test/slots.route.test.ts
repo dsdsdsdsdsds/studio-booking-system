@@ -20,7 +20,15 @@ describe('GET /v1/slots', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
     const body = (await response.json()) as { slots: { localStart: string; location: string }[] }
     expect(body.slots).toHaveLength(10)
-    expect(body.slots[0]).toMatchObject({ localStart: '2026-12-09T09:00', location: 'zug' })
+    expect(body.slots[0]).toMatchObject({
+      localStart: '2026-12-09T09:00',
+      location: 'zug',
+      area: '5 minutes on foot from Zug station',
+    })
+    const german = (await (
+      await app().request('/v1/slots?locations=zug&offer=einzelstunde&locale=de')
+    ).json()) as { slots: { area: string }[] }
+    expect(german.slots[0]?.area).toBe('5 Gehminuten vom Bahnhof Zug')
     expect(body.slots[9]).toMatchObject({ localStart: '2026-12-09T16:00', location: 'zuerich' })
   })
 
@@ -74,7 +82,7 @@ describe('GET /v1/config', () => {
         },
         {
           slug: 'einzelstunde',
-          name: 'Einzelstunde',
+          name: 'Private session',
           durationMinutes: 60,
           priceRappen: 14_000,
           currency: 'CHF',
@@ -82,7 +90,24 @@ describe('GET /v1/config', () => {
       ],
       answerWithinHours: 24,
       requestsHoldSlot: false,
+      locale: 'en',
+      locales: ['en', 'de'],
+      privacyUrl: 'https://www.example.test/datenschutz',
+      termsUrl: null,
     })
+  })
+
+  it('translates offer names and falls back to English for unknown languages', async () => {
+    const names = async (locale: string) => {
+      const body = (await (await app().request(`/v1/config?locale=${locale}`)).json()) as {
+        locale: string
+        offers: { name: string }[]
+      }
+      return [body.locale, ...body.offers.map((o) => o.name)]
+    }
+    expect(await names('de')).toEqual(['de', 'Assessment', 'Einzelstunde'])
+    expect(await names('de-CH')).toEqual(['de', 'Assessment', 'Einzelstunde'])
+    expect(await names('fr')).toEqual(['en', 'Assessment', 'Private session'])
   })
 
   it('never contains studios, rooms or addresses', async () => {

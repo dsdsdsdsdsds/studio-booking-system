@@ -1,4 +1,6 @@
 import { Hono } from 'hono'
+import { LOCALES, localized, resolveLocale } from '../i18n/locale'
+import type { Locale } from '../i18n/locale'
 import type { SlotsRepository } from '../slots/repository'
 
 export interface ConfigRouteOptions {
@@ -23,6 +25,13 @@ export interface PublicConfig {
   answerWithinHours: number
   /** `false` = a request does not reserve its time until it is confirmed. */
   requestsHoldSlot: boolean
+  /** Language of the translated texts in this answer. */
+  locale: Locale
+  /** Languages the form can be shown in. */
+  locales: readonly Locale[]
+  /** Links for the consent (K6); `null` = not set. */
+  privacyUrl: string | null
+  termsUrl: string | null
 }
 
 export function configRoute(options: ConfigRouteOptions) {
@@ -30,6 +39,7 @@ export function configRoute(options: ConfigRouteOptions) {
     const config = await options.repository.loadTenantConfig(options.tenantSlug)
     // A missing tenant is a configuration problem of this instance, not a client error.
     if (!config) throw new Error(`Unknown tenant "${options.tenantSlug}"`)
+    const locale = resolveLocale(c.req.query('locale'))
     const body: PublicConfig = {
       timezone: config.timezone,
       locations: config.locations
@@ -37,15 +47,19 @@ export function configRoute(options: ConfigRouteOptions) {
         .map(({ slug, name }) => ({ slug, name })),
       offers: config.offers
         .filter((offer) => offer.bookable)
-        .map(({ slug, name, durationMinutes, priceRappen, currency }) => ({
+        .map(({ slug, name, nameI18n, durationMinutes, priceRappen, currency }) => ({
           slug,
-          name,
+          name: localized(name, nameI18n, locale),
           durationMinutes,
           priceRappen,
           currency,
         })),
       answerWithinHours: config.requestExpiryHours,
       requestsHoldSlot: config.settings.pendingRequestsBlock,
+      locale,
+      locales: LOCALES,
+      privacyUrl: config.privacyUrl,
+      termsUrl: config.termsUrl,
     }
     c.header('Cache-Control', 'no-store')
     return c.json(body)

@@ -36,10 +36,16 @@ describe('getSlots', () => {
       end: '2026-12-09T09:00:00.000Z',
       localStart: '2026-12-09T09:00',
       location: 'zug',
-      area: '5 Gehminuten vom Bahnhof Zug',
+      // English is the default language of translated texts.
+      area: '5 minutes on foot from Zug station',
       studioId: 'mojo',
       roomId: 'mojo-1',
     })
+    expect(result.offer.name).toBe('Private session')
+
+    const german = await getSlots(deps(), query({ locale: 'de' }))
+    expect(german.slots[0]?.area).toBe('5 Gehminuten vom Bahnhof Zug')
+    expect(german.offer.name).toBe('Einzelstunde')
     expect(result.timezone).toBe(TZ)
     expect(result.locations).toEqual([
       { slug: 'zug', name: 'Zug' },
@@ -47,7 +53,7 @@ describe('getSlots', () => {
     ])
     expect(result.offer).toEqual({
       slug: 'einzelstunde',
-      name: 'Einzelstunde',
+      name: 'Private session',
       durationMinutes: 60,
       priceRappen: 14_000,
       currency: 'CHF',
