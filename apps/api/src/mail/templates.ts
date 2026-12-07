@@ -1,6 +1,6 @@
 import { localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
-import type { MailKind, RequestRecord } from '../requests/repository'
+import type { MailKind, ProposalRecord, RequestRecord } from '../requests/repository'
 import type { LocationConfig, OfferConfig, StudioConfig, TenantConfig } from '../slots/repository'
 import { formatAppointment, formatDeadline, formatMoney } from './format'
 import { buildCalendarEntry } from './ics'
@@ -23,11 +23,17 @@ export interface MailContext {
   offer: OfferConfig
   /** Intended studio; `null` if it no longer exists. */
   studio: StudioConfig | null
-  /** Note of the last status change (message to the customer when declining). */
+  /** Note of the last status change (a message written by the operator or the customer). */
   note: string | null
+  /** Status before the last change (tells a cancelled appointment from a withdrawn request). */
+  previousStatus: RequestRecord['status'] | null
+  /** Alternatives currently proposed to the customer. */
+  proposals: { proposal: ProposalRecord; location: LocationConfig; studio: StudioConfig | null }[]
   settings: MailSettings
-  /** Link to the page where the operator confirms, declines or marks as paid. */
+  /** Link to the page where the operator confirms, declines, cancels or marks as paid. */
   manageUrl: string
+  /** Link to the customer's own page: accept an alternative, cancel or withdraw. */
+  customerUrl: string
 }
 
 /**
@@ -60,6 +66,7 @@ interface Texts {
     held: string
     notHeld: string
     addressLater: string
+    withdraw: (url: string) => string
   }
   confirmed: {
     subject: (offer: string, when: string) => string
@@ -68,15 +75,42 @@ interface Texts {
     calendarEntry: string
     paymentSeparately: string
     paymentViaStudio: string
-    cancellation: string
-    howToCancel: string
+    cancellation: (hours: number) => string
+    howToCancel: (url: string) => string
     calendarDescription: (reference: string) => string
   }
   declined: { subject: (reference: string) => string; intro: string }
   expired: { subject: (reference: string) => string; intro: string; apology: string }
+  alternatives: {
+    subject: (reference: string) => string
+    intro: (when: string) => string
+    choose: (deadline: string, url: string) => string
+    afterwards: string
+  }
+  cancelled: {
+    subject: (offer: string, when: string) => string
+    withdrawnSubject: (reference: string) => string
+    byCustomer: string
+    byOperator: string
+    withdrawn: string
+    feeDue: (hours: number, amount: string) => string
+    noCosts: string
+    refund: string
+  }
   operator: {
     subject: (reference: string, offer: string, location: string, when: string) => string
     intro: string
+    acceptedSubject: (reference: string, offer: string, location: string, when: string) => string
+    acceptedIntro: string
+    cancelledSubject: (reference: string, offer: string, location: string, when: string) => string
+    cancelledIntro: string
+    withdrawnIntro: string
+    cancelStudio: string
+    cancelledLate: (amount: string) => string
+    cancelledInTime: string
+    refundDue: (amount: string) => string
+    customerMessage: string
+    details: (url: string) => string
     customerLanguage: (language: string) => string
     viaAssistant: string
     intendedStudio: (studio: string) => string
@@ -116,6 +150,8 @@ const TEXTS: Record<Locale, Texts> = {
       notHeld:
         'The appointment is only fixed once I confirm it; until then the time may still be given to someone else.',
       addressLater: 'You will receive the exact address with the confirmation.',
+      withdraw: (url) =>
+        `If you no longer need the appointment, you can withdraw the request here: ${url}`,
     },
     confirmed: {
       subject: (offer, when) => `Confirmed: ${offer} on ${when}`,
@@ -124,9 +160,9 @@ const TEXTS: Record<Locale, Texts> = {
       calendarEntry: 'You will find the appointment attached as a calendar entry (.ics).',
       paymentSeparately: 'You will receive the payment details separately.',
       paymentViaStudio: 'Payment is made directly through the studio.',
-      cancellation:
-        'Cancellation: free of charge up to 24 hours before the appointment; after that the full amount is due.',
-      howToCancel: 'To cancel, please reply to this e-mail.',
+      cancellation: (hours) =>
+        `Cancellation: free of charge up to ${hours} hours before the appointment; after that the full amount is due.`,
+      howToCancel: (url) => `To cancel, use this link: ${url}`,
       calendarDescription: (reference) => `Request number ${reference}`,
     },
     declined: {
@@ -139,10 +175,43 @@ const TEXTS: Record<Locale, Texts> = {
       intro: 'Unfortunately your request could not be confirmed in time and has expired:',
       apology: 'I apologise for the inconvenience.',
     },
+    alternatives: {
+      subject: (reference) => `Your request ${reference}: alternative times`,
+      intro: (when) =>
+        `Unfortunately the time you requested (${when}) is not possible. Instead I can offer you:`,
+      choose: (deadline, url) => `Please choose one here by ${deadline}: ${url}`,
+      afterwards:
+        'After that the proposals expire. I will then confirm your choice as soon as the room is booked.',
+    },
+    cancelled: {
+      subject: (offer, when) => `Cancelled: ${offer} on ${when}`,
+      withdrawnSubject: (reference) => `Your request ${reference} has been withdrawn`,
+      byCustomer: 'Your appointment has been cancelled:',
+      byOperator: 'Unfortunately I have to cancel your appointment:',
+      withdrawn: 'Your request has been withdrawn:',
+      feeDue: (hours, amount) =>
+        `As the cancellation came less than ${hours} hours before the appointment, the full amount of ${amount} remains due.`,
+      noCosts: 'There are no costs for you.',
+      refund: 'The amount you have already paid will be refunded.',
+    },
     operator: {
       subject: (reference, offer, location, when) =>
         `New request ${reference}: ${offer}, ${location}, ${when}`,
       intro: 'New request through the form.',
+      acceptedSubject: (reference, offer, location, when) =>
+        `Proposal accepted ${reference}: ${offer}, ${location}, ${when}`,
+      acceptedIntro:
+        'The customer accepted one of your proposals. The request is open again for this time.',
+      cancelledSubject: (reference, offer, location, when) =>
+        `Cancellation ${reference}: ${offer}, ${location}, ${when}`,
+      cancelledIntro: 'The customer cancelled the confirmed appointment:',
+      withdrawnIntro: 'The customer withdrew the request:',
+      cancelStudio: 'Please cancel the studio booking yourself.',
+      cancelledLate: (amount) => `Cancelled too late: the full amount of ${amount} remains due.`,
+      cancelledInTime: 'Cancelled in time: nothing is due.',
+      refundDue: (amount) => `The customer has already paid: please refund ${amount}.`,
+      customerMessage: 'Message from the customer',
+      details: (url) => `Details: ${url}`,
       customerLanguage: (language) => `Language of the request: ${language}.`,
       viaAssistant:
         'Sent by an AI assistant on behalf of the customer (according to the assistant itself).',
@@ -182,6 +251,8 @@ const TEXTS: Record<Locale, Texts> = {
       notHeld:
         'Der Termin ist erst mit meiner Bestätigung fest; bis dahin kann die Zeit noch anderweitig vergeben werden.',
       addressLater: 'Die genaue Adresse erhältst du mit der Bestätigung.',
+      withdraw: (url) =>
+        `Brauchst du den Termin nicht mehr, kannst du die Anfrage hier zurückziehen: ${url}`,
     },
     confirmed: {
       subject: (offer, when) => `Bestätigt: ${offer} am ${when}`,
@@ -190,9 +261,9 @@ const TEXTS: Record<Locale, Texts> = {
       calendarEntry: 'Den Termin findest du im Anhang als Kalendereintrag (.ics).',
       paymentSeparately: 'Die Zahlungsinformationen erhältst du separat.',
       paymentViaStudio: 'Die Bezahlung erfolgt direkt über das Studio.',
-      cancellation:
-        'Absage: kostenlos bis 24 Stunden vor dem Termin, danach wird der volle Betrag fällig.',
-      howToCancel: 'Für eine Absage antworte bitte auf diese E-Mail.',
+      cancellation: (hours) =>
+        `Absage: kostenlos bis ${hours} Stunden vor dem Termin, danach wird der volle Betrag fällig.`,
+      howToCancel: (url) => `Absagen kannst du über diesen Link: ${url}`,
       calendarDescription: (reference) => `Anfragenummer ${reference}`,
     },
     declined: {
@@ -206,10 +277,44 @@ const TEXTS: Record<Locale, Texts> = {
         'Deine Anfrage konnte leider nicht innert der Frist bestätigt werden und ist verfallen:',
       apology: 'Bitte entschuldige die Umstände.',
     },
+    alternatives: {
+      subject: (reference) => `Deine Anfrage ${reference}: Terminvorschläge`,
+      intro: (when) =>
+        `Leider ist die gewünschte Zeit (${when}) nicht möglich. Stattdessen kann ich dir anbieten:`,
+      choose: (deadline, url) => `Bitte wähle bis ${deadline} hier eine Zeit aus: ${url}`,
+      afterwards:
+        'Danach verfallen die Vorschläge. Deine Wahl bestätige ich dir, sobald der Raum gebucht ist.',
+    },
+    cancelled: {
+      subject: (offer, when) => `Storniert: ${offer} am ${when}`,
+      withdrawnSubject: (reference) => `Deine Anfrage ${reference} ist zurückgezogen`,
+      byCustomer: 'Dein Termin ist storniert:',
+      byOperator: 'Leider muss ich deinen Termin absagen:',
+      withdrawn: 'Deine Anfrage ist zurückgezogen:',
+      feeDue: (hours, amount) =>
+        `Da die Absage weniger als ${hours} Stunden vor dem Termin kam, bleibt der volle Betrag von ${amount} geschuldet.`,
+      noCosts: 'Es entstehen dir keine Kosten.',
+      refund: 'Den bereits bezahlten Betrag erstatte ich dir zurück.',
+    },
     operator: {
       subject: (reference, offer, location, when) =>
         `Neue Anfrage ${reference}: ${offer}, ${location}, ${when}`,
       intro: 'Neue Anfrage über das Formular.',
+      acceptedSubject: (reference, offer, location, when) =>
+        `Vorschlag angenommen ${reference}: ${offer}, ${location}, ${when}`,
+      acceptedIntro:
+        'Der Kunde hat einen deiner Vorschläge angenommen. Die Anfrage ist für diese Zeit wieder offen.',
+      cancelledSubject: (reference, offer, location, when) =>
+        `Storno ${reference}: ${offer}, ${location}, ${when}`,
+      cancelledIntro: 'Der Kunde hat den bestätigten Termin storniert:',
+      withdrawnIntro: 'Der Kunde hat die Anfrage zurückgezogen:',
+      cancelStudio: 'Bitte storniere die Studiobuchung selbst.',
+      cancelledLate: (amount) =>
+        `Zu spät storniert: Der volle Betrag von ${amount} bleibt geschuldet.`,
+      cancelledInTime: 'Rechtzeitig storniert: Es ist nichts geschuldet.',
+      refundDue: (amount) => `Der Kunde hat bereits bezahlt: bitte ${amount} zurückerstatten.`,
+      customerMessage: 'Nachricht des Kunden',
+      details: (url) => `Details: ${url}`,
       customerLanguage: (language) => `Sprache der Anfrage: ${language}.`,
       viaAssistant:
         'Gesendet von einem KI-Assistenten im Auftrag des Kunden (laut eigener Angabe des Assistenten).',
@@ -305,13 +410,15 @@ function received(context: MailContext): MailMessage | null {
         : t.received.answerSoon,
       config.settings.pendingRequestsBlock ? t.received.held : t.received.notHeld,
       t.received.addressLater,
+      '',
+      t.received.withdraw(context.customerUrl),
       signOff(context, locale),
     ),
   )
 }
 
 /** The notification is written in the operator's language, whatever the customer used. */
-function operatorNotice(context: MailContext): MailMessage {
+function operatorNotice(context: MailContext, accepted = false): MailMessage {
   const { request, location, studio, offer, config } = context
   const locale = config.operatorLocale
   const t = TEXTS[locale]
@@ -320,14 +427,14 @@ function operatorNotice(context: MailContext): MailMessage {
   return {
     to: context.settings.operatorEmail,
     ...(request.customerEmail ? { replyTo: request.customerEmail } : {}),
-    subject: t.operator.subject(
+    subject: (accepted ? t.operator.acceptedSubject : t.operator.subject)(
       request.reference,
       localized(offer.name, offer.nameI18n, locale),
       location.name,
       when,
     ),
     text: lines(
-      t.operator.intro,
+      accepted ? t.operator.acceptedIntro : t.operator.intro,
       '',
       summary(context, locale, location.name),
       '',
@@ -392,8 +499,8 @@ function confirmed(context: MailContext): MailMessage | null {
         ? t.confirmed.paymentViaStudio
         : t.confirmed.paymentSeparately,
       '',
-      t.confirmed.cancellation,
-      t.confirmed.howToCancel,
+      t.confirmed.cancellation(config.freeCancellationHours),
+      t.confirmed.howToCancel(context.customerUrl),
       signOff(context, locale),
     ),
     [{ filename: 'termin.ics', content: entry, contentType: 'text/calendar; charset=utf-8' }],
@@ -442,6 +549,133 @@ function expired(context: MailContext): MailMessage | null {
   )
 }
 
+function place(location: LocationConfig, studio: StudioConfig | null, locale: Locale): string {
+  return studio?.areaDescription
+    ? `${location.name} (${localized(studio.areaDescription, studio.areaDescriptionI18n, locale)})`
+    : location.name
+}
+
+function alternativesProposed(context: MailContext): MailMessage | null {
+  const { request, location } = context
+  const locale = request.locale
+  const t = TEXTS[locale]
+  if (context.proposals.length === 0) return null
+  return toCustomer(
+    context,
+    t.alternatives.subject(request.reference),
+    lines(
+      t.greeting(request.customerName),
+      '',
+      t.alternatives.intro(
+        formatAppointment(request.startsAt, request.endsAt, location.timezone, locale),
+      ),
+      '',
+      ...context.proposals.map(
+        ({ proposal, location: at, studio }) =>
+          `  - ${formatAppointment(proposal.startsAt, proposal.endsAt, at.timezone, locale)}, ${place(at, studio, locale)}`,
+      ),
+      // Written by the operator herself, passed on in her words.
+      context.note ? lines('', context.note) : null,
+      '',
+      request.expiresAt
+        ? t.alternatives.choose(
+            formatDeadline(request.expiresAt, location.timezone, locale),
+            context.customerUrl,
+          )
+        : context.customerUrl,
+      t.alternatives.afterwards,
+      signOff(context, locale),
+    ),
+  )
+}
+
+/** A confirmed appointment was cancelled – or a request withdrawn before it was confirmed. */
+function wasAppointment(context: MailContext): boolean {
+  return context.previousStatus === 'confirmed'
+}
+
+function cancelledForCustomer(context: MailContext): MailMessage | null {
+  const { request, location, offer, config } = context
+  const locale = request.locale
+  const t = TEXTS[locale]
+  const appointment = wasAppointment(context)
+  const byOperator = request.cancelledBy === 'operator'
+  const amount = formatMoney(request.amountRappen, request.currency)
+  return toCustomer(
+    context,
+    appointment
+      ? t.cancelled.subject(
+          localized(offer.name, offer.nameI18n, locale),
+          formatAppointment(request.startsAt, request.endsAt, location.timezone, locale),
+        )
+      : t.cancelled.withdrawnSubject(request.reference),
+    lines(
+      t.greeting(request.customerName),
+      '',
+      !appointment
+        ? t.cancelled.withdrawn
+        : byOperator
+          ? t.cancelled.byOperator
+          : t.cancelled.byCustomer,
+      '',
+      summary(context, locale, approximatePlace(context, locale)),
+      // The operator's own words (e.g. the offer of another date).
+      byOperator && context.note ? lines('', context.note) : null,
+      appointment ? '' : null,
+      !appointment
+        ? null
+        : request.cancellationFee
+          ? t.cancelled.feeDue(config.freeCancellationHours, amount)
+          : request.paymentStatus === 'paid'
+            ? t.cancelled.refund
+            : t.cancelled.noCosts,
+      newRequestHint(context, locale),
+      signOff(context, locale),
+    ),
+  )
+}
+
+/** Tells the operator that the customer cancelled or withdrew. */
+function cancelledForOperator(context: MailContext): MailMessage {
+  const { request, location, offer, config } = context
+  const locale = config.operatorLocale
+  const t = TEXTS[locale]
+  const appointment = wasAppointment(context)
+  const amount = formatMoney(request.amountRappen, request.currency)
+  return {
+    to: context.settings.operatorEmail,
+    ...(request.customerEmail ? { replyTo: request.customerEmail } : {}),
+    subject: t.operator.cancelledSubject(
+      request.reference,
+      localized(offer.name, offer.nameI18n, locale),
+      location.name,
+      formatAppointment(request.startsAt, request.endsAt, location.timezone, locale),
+    ),
+    text: lines(
+      appointment ? t.operator.cancelledIntro : t.operator.withdrawnIntro,
+      '',
+      summary(context, locale, location.name),
+      '',
+      table([
+        [t.labels.name, request.customerName ?? '–'],
+        [t.operator.customerMessage, context.note],
+      ]),
+      appointment ? '' : null,
+      appointment ? t.operator.cancelStudio : null,
+      !appointment
+        ? null
+        : request.cancellationFee
+          ? t.operator.cancelledLate(amount)
+          : t.operator.cancelledInTime,
+      appointment && !request.cancellationFee && request.paymentStatus === 'paid'
+        ? t.operator.refundDue(amount)
+        : null,
+      '',
+      t.operator.details(context.manageUrl),
+    ),
+  }
+}
+
 /** Renders an e-mail; `null` if there is no recipient (any more). */
 export function renderMail(kind: MailKind, context: MailContext): MailMessage | null {
   switch (kind) {
@@ -455,5 +689,13 @@ export function renderMail(kind: MailKind, context: MailContext): MailMessage | 
       return declined(context)
     case 'request_expired_customer':
       return expired(context)
+    case 'alternative_proposed_customer':
+      return alternativesProposed(context)
+    case 'alternative_accepted_operator':
+      return operatorNotice(context, true)
+    case 'request_cancelled_customer':
+      return cancelledForCustomer(context)
+    case 'request_cancelled_operator':
+      return cancelledForOperator(context)
   }
 }

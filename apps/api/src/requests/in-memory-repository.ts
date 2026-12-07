@@ -7,6 +7,7 @@ import type {
   CreateRequestResult,
   MailKind,
   NewRequest,
+  ProposalRecord,
   RequestRecord,
   RequestStatus,
   RequestsRepository,
@@ -28,21 +29,35 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
   readonly events: RequestEventRecord[] = []
   readonly outbox: OutboxRecord[] = []
   private nextId = 1
+  private nextProposalId = 1
+  private readonly proposals = new Map<string, ProposalRecord[]>()
   /** Time of the last status change per request (`updated_at` in Postgres). */
   private readonly lastChange = new Map<string, EpochMs>()
 
-  /** Open requests and confirmed appointments overlapping `range`. */
+  /**
+   * Open requests, proposed alternatives (both «pending») and confirmed appointments
+   * overlapping `range`.
+   */
   commitments(tenantId: string, range: Interval, excludeId?: string): Commitment[] {
-    return this.requests
-      .filter(
-        (r) =>
-          r.tenantId === tenantId &&
-          r.id !== excludeId &&
-          r.endsAt > range.start &&
-          r.startsAt < range.end,
+    const mine = this.requests.filter((r) => r.tenantId === tenantId && r.id !== excludeId)
+    const overlaps = (slot: { startsAt: EpochMs; endsAt: EpochMs }) =>
+      slot.endsAt > range.start && slot.startsAt < range.end
+    const proposed = mine
+      .filter((r) => r.status === 'alternative_proposed')
+      .flatMap((r) =>
+        (this.proposals.get(r.id) ?? []).filter(overlaps).map((slot): Commitment => ({
+          locationId: slot.locationId,
+          start: slot.startsAt,
+          end: slot.endsAt,
+          kind: 'pending',
+          ...(r.expiresAt === null ? {} : { expiresAt: r.expiresAt }),
+        })),
       )
+    return mine
+      .filter(overlaps)
       .map(toCommitment)
       .filter((c): c is Commitment => c !== null)
+      .concat(proposed)
   }
 
   private passes(tenantId: string, guard: ConflictGuard | null | undefined, excludeId?: string) {
@@ -90,10 +105,13 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
     else mail.nextAttemptAt = retryAt
   }
 
-  async lastStatusNote(tenantId: string, id: string): Promise<string | null> {
+  async lastStatusChange(
+    tenantId: string,
+    id: string,
+  ): Promise<{ fromStatus: RequestStatus | null; note: string | null } | null> {
     const request = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
-    if (!request) return null
-    return this.events.filter((e) => e.requestId === id).at(-1)?.note ?? null
+    const event = request ? this.events.filter((e) => e.requestId === id).at(-1) : undefined
+    return event ? { fromStatus: event.fromStatus, note: event.note } : null
   }
 
   async findOpenDuplicate(
@@ -131,6 +149,8 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
       id: `request-${this.nextId++}`,
       status: 'requested',
       personalDataRemovedAt: null,
+      cancelledBy: null,
+      cancellationFee: false,
     }
     this.lastChange.set(stored.id, request.createdAt)
     this.requests.push(stored)
@@ -160,6 +180,19 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
     if (request.status !== change.from) return { ok: false, reason: 'wrong_status' }
     if (!this.passes(tenantId, change.guard, id)) return { ok: false, reason: 'conflict' }
     request.status = change.to
+    if (change.expiresAt !== undefined) request.expiresAt = change.expiresAt
+    if (change.slot) Object.assign(request, change.slot)
+    if (change.proposals) {
+      this.proposals.set(
+        id,
+        change.proposals.map((slot) => ({ ...slot, id: `proposal-${this.nextProposalId++}` })),
+      )
+    }
+    if (change.cancellation) {
+      request.cancelledBy = change.cancellation.by
+      request.cancellationFee = change.cancellation.fee
+    }
+    if (change.paymentStatus) request.paymentStatus = change.paymentStatus
     this.lastChange.set(id, change.at)
     this.enqueue(request, change.notify, change.at)
     this.events.push({
@@ -172,6 +205,14 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
     return { ok: true, request: { ...request } }
   }
 
+  async listProposals(tenantId: string, id: string): Promise<ProposalRecord[]> {
+    const request = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
+    if (!request) return []
+    return [...(this.proposals.get(id) ?? [])]
+      .sort((a, b) => a.startsAt - b.startsAt)
+      .map((p) => ({ ...p }))
+  }
+
   async expireOpenRequests(
     tenantId: string,
     now: EpochMs,
@@ -180,17 +221,19 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
     const due = this.requests.filter(
       (r) =>
         r.tenantId === tenantId &&
-        r.status === 'requested' &&
+        (r.status === 'requested' || r.status === 'alternative_proposed') &&
         r.expiresAt !== null &&
         r.expiresAt <= now,
     )
     for (const request of due) {
+      const fromStatus = request.status
+      this.proposals.delete(request.id)
       request.status = 'expired'
       this.lastChange.set(request.id, now)
       this.enqueue(request, notify, now)
       this.events.push({
         requestId: request.id,
-        fromStatus: 'requested',
+        fromStatus,
         toStatus: 'expired',
         note: null,
         at: now,
@@ -201,7 +244,10 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
 
   async markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null> {
     const request = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
-    if (!request || request.status !== 'confirmed' || request.paymentStatus !== 'open') return null
+    const owes =
+      request?.status === 'confirmed' ||
+      (request?.status === 'cancelled' && request.cancellationFee)
+    if (!request || !owes || request.paymentStatus !== 'open') return null
     request.paymentStatus = 'paid'
     this.lastChange.set(id, at)
     return { ...request }
@@ -220,6 +266,9 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
         result.appointments++
       } else if (['declined', 'expired', 'cancelled'].includes(request.status)) {
         if ((this.lastChange.get(request.id) ?? request.createdAt) > cutoff) continue
+        // A late cancellation that is still owed keeps the contact data until it is paid.
+        if (request.cancellationFee && request.paymentStatus === 'open') continue
+        this.proposals.delete(request.id)
         request.customerName = null
         for (const event of this.events) {
           if (event.requestId === request.id) event.note = null

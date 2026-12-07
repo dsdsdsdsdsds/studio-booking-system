@@ -1,6 +1,6 @@
 import { DAY, HOUR, MINUTE } from '@studio-booking/core'
 import type { EpochMs } from '@studio-booking/core'
-import { signManageToken } from '../links/tokens'
+import { signCustomerToken, signManageToken } from '../links/tokens'
 import type { RequestRecord, RequestsRepository } from '../requests/repository'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import type { Mailer } from './mailer'
@@ -24,6 +24,8 @@ const RETRY_DELAYS = [MINUTE, 5 * MINUTE, 15 * MINUTE, HOUR, 6 * HOUR, DAY]
 const BATCH_SIZE = 20
 /** The operator's link stays valid this long after the appointment (to mark it as paid). */
 const MANAGE_LINK_VALIDITY_AFTER = 90 * DAY
+/** The customer's link outlives the requested time, so that it still works for alternatives. */
+const CUSTOMER_LINK_VALIDITY_AFTER = 60 * DAY
 
 export function manageUrl(
   request: Pick<RequestRecord, 'id' | 'endsAt'>,
@@ -37,6 +39,19 @@ export function manageUrl(
   return `${deps.mail.publicApiUrl.replace(/\/+$/, '')}/a/${token}`
 }
 
+/** Link to the customer's own page: accept an alternative, cancel or withdraw the request. */
+export function customerUrl(
+  request: Pick<RequestRecord, 'id' | 'endsAt'>,
+  deps: Pick<MailDeps, 'mail' | 'linkSecret'>,
+): string {
+  const token = signCustomerToken(
+    request.id,
+    request.endsAt + CUSTOMER_LINK_VALIDITY_AFTER,
+    deps.linkSecret,
+  )
+  return `${deps.mail.publicApiUrl.replace(/\/+$/, '')}/r/${token}`
+}
+
 /** Everything a template may use, or `null` if the request or its configuration is gone. */
 export async function mailContext(
   deps: Pick<MailDeps, 'requests' | 'mail' | 'linkSecret'>,
@@ -48,15 +63,34 @@ export async function mailContext(
   const location = config.locations.find((l) => l.id === request.locationId)
   const offer = config.offers.find((o) => o.id === request.offerId)
   if (!location || !offer) return null
+  const lastChange = await deps.requests.lastStatusChange(config.tenantId, request.id)
+  const proposals =
+    request.status === 'alternative_proposed'
+      ? await deps.requests.listProposals(config.tenantId, request.id)
+      : []
   return {
     config,
     request,
     location,
     offer,
     studio: location.studios.find((s) => s.id === request.studioId) ?? null,
-    note: await deps.requests.lastStatusNote(config.tenantId, request.id),
+    note: lastChange?.note ?? null,
+    previousStatus: lastChange?.fromStatus ?? null,
+    proposals: proposals.flatMap((proposal) => {
+      const place = config.locations.find((l) => l.id === proposal.locationId)
+      return place
+        ? [
+            {
+              proposal,
+              location: place,
+              studio: place.studios.find((s) => s.id === proposal.studioId) ?? null,
+            },
+          ]
+        : []
+    }),
     settings: deps.mail,
     manageUrl: manageUrl(request, deps),
+    customerUrl: customerUrl(request, deps),
   }
 }
 

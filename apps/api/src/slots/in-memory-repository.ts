@@ -8,7 +8,7 @@ export class InMemorySlotsRepository implements SlotsRepository {
     private readonly commitments: Record<string, Commitment[]> = {},
     /** Optional live source of commitments, e.g. an in-memory requests repository. */
     private readonly requests?: {
-      commitments(tenantId: string, range: Interval): Commitment[]
+      commitments(tenantId: string, range: Interval, excludeId?: string): Commitment[]
     },
   ) {}
 
@@ -16,10 +16,14 @@ export class InMemorySlotsRepository implements SlotsRepository {
     return this.tenants[tenantSlug] ?? null
   }
 
-  async loadCommitments(tenantId: string, range: Interval): Promise<Commitment[]> {
+  async loadCommitments(
+    tenantId: string,
+    range: Interval,
+    excludeRequestId?: string,
+  ): Promise<Commitment[]> {
     const fixed = (this.commitments[tenantId] ?? []).filter(
       (c) => c.end > range.start && c.start < range.end,
     )
-    return [...fixed, ...(this.requests?.commitments(tenantId, range) ?? [])]
+    return [...fixed, ...(this.requests?.commitments(tenantId, range, excludeRequestId) ?? [])]
   }
 }

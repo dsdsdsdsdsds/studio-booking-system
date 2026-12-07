@@ -64,6 +64,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
       },
       requestExpiryHours: rules.requestExpiryHours,
       retentionDays: rules.retentionDays,
+      freeCancellationHours: rules.freeCancellationHours,
       operatorLocale: rules.operatorLocale,
       privacyUrl: rules.privacyUrl,
       termsUrl: rules.termsUrl,
@@ -119,7 +120,11 @@ export class DrizzleSlotsRepository implements SlotsRepository {
     }
   }
 
-  async loadCommitments(tenantId: string, range: Interval): Promise<Commitment[]> {
-    return selectCommitments(this.db, tenantId, range)
+  async loadCommitments(
+    tenantId: string,
+    range: Interval,
+    excludeRequestId?: string,
+  ): Promise<Commitment[]> {
+    return selectCommitments(this.db, tenantId, range, excludeRequestId)
   }
 }

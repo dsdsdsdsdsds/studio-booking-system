@@ -56,6 +56,7 @@ export function tenantConfig(): TenantConfig {
     settings: DEFAULT_SETTINGS,
     requestExpiryHours: 24,
     retentionDays: 60,
+    freeCancellationHours: 24,
     // The existing tests read German texts; English (the default) is covered separately.
     operatorLocale: 'de',
     privacyUrl: 'https://www.example.test/datenschutz',

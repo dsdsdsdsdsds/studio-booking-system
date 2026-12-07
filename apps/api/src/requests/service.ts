@@ -7,6 +7,7 @@ import { SlotsQueryError, formatLocal, searchSlots } from '../slots/service'
 import type { SlotsServiceDeps } from '../slots/service'
 import type {
   ConflictGuard,
+  ProposalRecord,
   RequestRecord,
   RequestsRepository,
   RetentionResult,
@@ -28,6 +29,8 @@ export type RequestErrorCode =
   | 'expired'
   /** Another confirmed appointment overlaps or leaves too little travel time. */
   | 'conflict'
+  /** Not one to three different times. */
+  | 'invalid_alternatives'
 
 export class RequestError extends Error {
   constructor(
@@ -292,4 +295,234 @@ export async function applyRetention(
   const config = await loadConfig(deps, tenantSlug)
   const now = deps.now()
   return deps.requests.removePersonalData(config.tenantId, now - config.retentionDays * DAY, now)
+}
+
+/** How many alternatives the operator may propose at once (Pflichtenheft, section 6). */
+export const MAX_ALTERNATIVES = 3
+
+function assertAnswerable(request: RequestRecord, now: EpochMs): void {
+  if ((request.expiresAt !== null && request.expiresAt <= now) || request.startsAt <= now) {
+    throw new RequestError('expired', 'The request has expired')
+  }
+}
+
+/**
+ * Instead of confirming or declining, the operator proposes one to three other times. They
+ * must be requestable right now. The customer then has `requestExpiryHours` to accept one
+ * through their link; the originally requested time is off the table.
+ */
+export async function proposeAlternatives(
+  deps: RequestsServiceDeps,
+  input: {
+    tenantSlug: string
+    requestId: string
+    /** Location slug and start of each proposed slot. */
+    choices: { location: string; start: EpochMs }[]
+    /** Optional message to the customer. */
+    message?: string
+  },
+): Promise<RequestRecord> {
+  const now = deps.now()
+  const config = await loadConfig(deps, input.tenantSlug)
+  const request = await deps.requests.findRequest(config.tenantId, input.requestId)
+  if (!request) throw new RequestError('not_found', 'Unknown request')
+  if (request.status !== 'requested') {
+    throw new RequestError('not_open', `The request is already ${request.status}`)
+  }
+  assertAnswerable(request, now)
+
+  const distinct = new Set(input.choices.map((c) => `${c.location}|${c.start}`))
+  if (
+    input.choices.length < 1 ||
+    input.choices.length > MAX_ALTERNATIVES ||
+    distinct.size !== input.choices.length
+  ) {
+    throw new RequestError('invalid_alternatives', 'Choose one to three different times')
+  }
+  const offer = config.offers.find((o) => o.id === request.offerId)
+  if (!offer) throw new RequestError('not_found', 'The offer no longer exists')
+
+  const proposals = []
+  for (const choice of input.choices) {
+    const { slots } = await searchSlots(
+      deps,
+      { tenantSlug: input.tenantSlug, locations: [choice.location], offer: offer.slug },
+      () => ({ start: choice.start, end: choice.start + 1 }),
+    )
+    const slot = slots.find((s) => s.start === choice.start)
+    if (!slot) throw new RequestError('slot_unavailable', 'A chosen time is not available any more')
+    proposals.push({
+      locationId: slot.locationId,
+      studioId: slot.studioId,
+      roomId: slot.roomId,
+      startsAt: slot.start,
+      endsAt: slot.end,
+    })
+  }
+
+  const result = await deps.requests.changeStatus(config.tenantId, request.id, {
+    from: 'requested',
+    to: 'alternative_proposed',
+    at: now,
+    proposals,
+    expiresAt: now + config.requestExpiryHours * HOUR,
+    ...(input.message ? { note: input.message } : {}),
+    notify: ['alternative_proposed_customer'],
+  })
+  if (result.ok) return result.request
+  if (result.reason === 'not_found') throw new RequestError('not_found', 'Unknown request')
+  throw new RequestError('not_open', 'The request is no longer open')
+}
+
+/**
+ * The customer accepts one of the proposed times. The request moves to that time and is open
+ * again: the operator still has to book the studio and confirm (a confirmation is only ever
+ * sent once the room is booked).
+ */
+export async function acceptAlternative(
+  deps: RequestsServiceDeps,
+  input: { tenantSlug: string; requestId: string; proposalId: string },
+): Promise<RequestRecord> {
+  const now = deps.now()
+  const config = await loadConfig(deps, input.tenantSlug)
+  const request = await deps.requests.findRequest(config.tenantId, input.requestId)
+  if (!request) throw new RequestError('not_found', 'Unknown request')
+  if (request.status !== 'alternative_proposed') {
+    throw new RequestError('not_open', 'There are no proposals to accept')
+  }
+  if (request.expiresAt !== null && request.expiresAt <= now) {
+    throw new RequestError('expired', 'The proposals have expired')
+  }
+  const proposals = await deps.requests.listProposals(config.tenantId, request.id)
+  const proposal = proposals.find((p) => p.id === input.proposalId)
+  if (!proposal) throw new RequestError('not_found', 'Unknown proposal')
+
+  // Still requestable? Calendars and appointments may have changed since the proposal.
+  const location = config.locations.find((l) => l.id === proposal.locationId)
+  const offer = config.offers.find((o) => o.id === request.offerId)
+  const unavailable = () =>
+    new RequestError('slot_unavailable', 'This time is not available (any more)')
+  if (!location || !offer) throw unavailable()
+  const { slots } = await searchSlots(
+    deps,
+    { tenantSlug: input.tenantSlug, locations: [location.slug], offer: offer.slug },
+    () => ({ start: proposal.startsAt, end: proposal.startsAt + 1 }),
+    // Its own proposals must not stand in the way of the request.
+    { excludeRequestId: request.id },
+  )
+  const slot = slots.find((s) => s.start === proposal.startsAt)
+  if (!slot) throw unavailable()
+
+  const moved = {
+    locationId: slot.locationId,
+    studioId: slot.studioId,
+    roomId: slot.roomId,
+    startsAt: slot.start,
+    endsAt: slot.end,
+  }
+  const result = await deps.requests.changeStatus(config.tenantId, request.id, {
+    from: 'alternative_proposed',
+    to: 'requested',
+    at: now,
+    slot: moved,
+    proposals: [],
+    expiresAt: now + config.requestExpiryHours * HOUR,
+    guard: conflictGuard(
+      { locationId: moved.locationId, start: moved.startsAt, end: moved.endsAt },
+      now,
+      config.settings,
+    ),
+    notify: ['request_received_customer', 'alternative_accepted_operator'],
+  })
+  if (result.ok) return result.request
+  if (result.reason === 'conflict') throw unavailable()
+  if (result.reason === 'not_found') throw new RequestError('not_found', 'Unknown request')
+  throw new RequestError('not_open', 'There are no proposals to accept')
+}
+
+export interface CancellationTerms {
+  /** Whether the request can be cancelled at all (not yet processed to an end, not in the past). */
+  possible: boolean
+  /** A customer cancelling now pays nothing. */
+  free: boolean
+  /** Until when a customer can cancel a confirmed appointment free of charge. */
+  freeUntil: EpochMs
+}
+
+/** What cancelling would mean right now (Pflichtenheft, section 11.3). Hours are real hours. */
+export function cancellationTerms(
+  request: Pick<RequestRecord, 'status' | 'startsAt'>,
+  config: Pick<TenantConfig, 'freeCancellationHours'>,
+  now: EpochMs,
+): CancellationTerms {
+  const freeUntil = request.startsAt - config.freeCancellationHours * HOUR
+  const confirmed = request.status === 'confirmed'
+  const open = request.status === 'requested' || request.status === 'alternative_proposed'
+  return {
+    possible: open || (confirmed && request.startsAt > now),
+    free: !confirmed || now <= freeUntil,
+    freeUntil,
+  }
+}
+
+/**
+ * Cancels a confirmed appointment, or withdraws a request that is still open.
+ *
+ * By the customer: free of charge until `freeCancellationHours` before the appointment,
+ * afterwards the full amount stays due. By the operator: always free of charge. The time
+ * becomes requestable again; the studio booking has to be cancelled by the operator herself.
+ */
+export async function cancelRequest(
+  deps: RequestsServiceDeps,
+  input: {
+    tenantSlug: string
+    requestId: string
+    by: 'customer' | 'operator'
+    /** Optional message to the other side. */
+    message?: string
+  },
+): Promise<RequestRecord> {
+  const now = deps.now()
+  const config = await loadConfig(deps, input.tenantSlug)
+  const request = await deps.requests.findRequest(config.tenantId, input.requestId)
+  if (!request) throw new RequestError('not_found', 'Unknown request')
+  const terms = cancellationTerms(request, config, now)
+  if (!terms.possible) {
+    throw request.status === 'confirmed'
+      ? new RequestError('expired', 'The appointment has already started')
+      : new RequestError('not_open', `The request is already ${request.status}`)
+  }
+
+  const fee = input.by === 'customer' && !terms.free
+  const result = await deps.requests.changeStatus(config.tenantId, request.id, {
+    from: request.status,
+    to: 'cancelled',
+    at: now,
+    cancellation: { by: input.by, fee },
+    proposals: [],
+    // Nothing is owed any more, unless the customer cancelled too late. An amount that was
+    // already paid stays «paid»: it has to be refunded by the operator.
+    ...(!fee && request.paymentStatus === 'open' ? { paymentStatus: 'not_applicable' } : {}),
+    ...(input.message ? { note: input.message } : {}),
+    notify:
+      input.by === 'customer'
+        ? ['request_cancelled_customer', 'request_cancelled_operator']
+        : ['request_cancelled_customer'],
+  })
+  if (result.ok) return result.request
+  if (result.reason === 'not_found') throw new RequestError('not_found', 'Unknown request')
+  throw new RequestError('not_open', 'The request has been processed in the meantime')
+}
+
+/** Proposals of a request with what is needed to show them. */
+export async function loadProposals(
+  deps: RequestsServiceDeps,
+  config: TenantConfig,
+  requestId: string,
+): Promise<{ proposal: ProposalRecord; location: LocationConfig }[]> {
+  const proposals = await deps.requests.listProposals(config.tenantId, requestId)
+  return proposals.flatMap((proposal) => {
+    const location = config.locations.find((l) => l.id === proposal.locationId)
+    return location ? [{ proposal, location }] : []
+  })
 }

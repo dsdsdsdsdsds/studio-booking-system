@@ -1,13 +1,14 @@
 import type { Commitment, Interval } from '@studio-booking/core'
 import { and, eq, gt, inArray, lt, ne } from 'drizzle-orm'
 import type { Db } from './client'
-import { requests } from './schema'
+import { requestProposals, requests } from './schema'
 
 /** A database handle or an open transaction. */
-export type Executor = Pick<Db, 'select' | 'insert' | 'update' | 'execute'>
+export type Executor = Pick<Db, 'select' | 'insert' | 'update' | 'delete' | 'execute'>
 
 /**
- * Open requests (with their expiry) and confirmed appointments of a tenant overlapping `range`,
+ * Open requests and proposed alternatives (with their expiry) and confirmed appointments of a
+ * tenant overlapping `range`,
  * optionally without one request (when that request itself is being confirmed).
  */
 export async function selectCommitments(
@@ -35,7 +36,35 @@ export async function selectCommitments(
       ),
     )
 
-  return rows.map((row): Commitment => {
+  // Alternatives proposed to a customer are «pending» until they are accepted or expire.
+  const proposed = await db
+    .select({
+      locationId: requestProposals.locationId,
+      startsAt: requestProposals.startsAt,
+      endsAt: requestProposals.endsAt,
+      expiresAt: requests.expiresAt,
+    })
+    .from(requestProposals)
+    .innerJoin(requests, eq(requests.id, requestProposals.requestId))
+    .where(
+      and(
+        eq(requestProposals.tenantId, tenantId),
+        eq(requests.tenantId, tenantId),
+        eq(requests.status, 'alternative_proposed'),
+        gt(requestProposals.endsAt, new Date(range.start)),
+        lt(requestProposals.startsAt, new Date(range.end)),
+        excludeRequestId === undefined ? undefined : ne(requests.id, excludeRequestId),
+      ),
+    )
+  const pendingProposals = proposed.map((row): Commitment => ({
+    locationId: row.locationId,
+    start: row.startsAt.getTime(),
+    end: row.endsAt.getTime(),
+    kind: 'pending',
+    ...(row.expiresAt ? { expiresAt: row.expiresAt.getTime() } : {}),
+  }))
+
+  const own = rows.map((row): Commitment => {
     const base = {
       locationId: row.locationId,
       start: row.startsAt.getTime(),
@@ -47,4 +76,5 @@ export async function selectCommitments(
       ? { ...base, kind: 'pending', expiresAt: row.expiresAt.getTime() }
       : { ...base, kind: 'pending' }
   })
+  return [...own, ...pendingProposals]
 }

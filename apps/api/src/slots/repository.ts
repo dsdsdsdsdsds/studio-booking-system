@@ -62,6 +62,8 @@ export interface TenantConfig {
   requestExpiryHours: number
   /** Personal data of requests is removed after this many days (see `removePersonalData`). */
   retentionDays: number
+  /** A customer may cancel free of charge until this many hours before the appointment. */
+  freeCancellationHours: number
   /** Language of the operator's notifications and pages. */
   operatorLocale: Locale
   /** Links shown in the form next to the consent (K6). */
@@ -80,5 +82,10 @@ export interface SlotsRepository {
    * Open requests (with `expiresAt`) and confirmed appointments overlapping `range`,
    * at all locations of the tenant.
    */
-  loadCommitments(tenantId: string, range: Interval): Promise<Commitment[]>
+  loadCommitments(
+    tenantId: string,
+    range: Interval,
+    /** Leaves out one request (and its proposals), e.g. the one being moved to another time. */
+    excludeRequestId?: string,
+  ): Promise<Commitment[]>
 }

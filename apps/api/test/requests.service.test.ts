@@ -81,6 +81,8 @@ describe('submitRequest', () => {
         amountRappen: 14_000,
         currency: 'CHF',
         paymentStatus: 'open',
+        cancelledBy: null,
+        cancellationFee: false,
         createdAt: NOW,
       },
     ])

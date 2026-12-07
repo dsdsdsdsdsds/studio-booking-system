@@ -11,6 +11,10 @@ export type MailKind =
   | 'request_confirmed_customer'
   | 'request_declined_customer'
   | 'request_expired_customer'
+  | 'alternative_proposed_customer'
+  | 'alternative_accepted_operator'
+  | 'request_cancelled_customer'
+  | 'request_cancelled_operator'
 
 export type PaymentStatus = 'not_applicable' | 'open' | 'paid'
 
@@ -44,12 +48,37 @@ export interface RequestRecord {
   amountRappen: number
   currency: string
   paymentStatus: PaymentStatus
+  /** Who cancelled the request; `null` unless it is cancelled. */
+  cancelledBy: 'customer' | 'operator' | null
+  /** The customer cancelled too late: the full amount stays due. */
+  cancellationFee: boolean
   createdAt: EpochMs
+}
+
+/** A time at which a request could take place: the requested one or a proposed alternative. */
+export interface RequestSlot {
+  locationId: string
+  studioId: string | null
+  roomId: string | null
+  startsAt: EpochMs
+  endsAt: EpochMs
+}
+
+/** An alternative proposed by the operator. */
+export interface ProposalRecord extends RequestSlot {
+  id: string
 }
 
 export type NewRequest = Omit<
   RequestRecord,
-  'id' | 'status' | 'customerName' | 'customerEmail' | 'customerPhone' | 'personalDataRemovedAt'
+  | 'id'
+  | 'status'
+  | 'customerName'
+  | 'customerEmail'
+  | 'customerPhone'
+  | 'personalDataRemovedAt'
+  | 'cancelledBy'
+  | 'cancellationFee'
 > & { customerName: string; customerEmail: string; customerPhone: string }
 
 export interface RetentionResult {
@@ -81,6 +110,14 @@ export interface StatusChange {
   guard?: ConflictGuard
   /** E-mails to queue together with the change. */
   notify?: MailKind[]
+  /** New answer deadline. */
+  expiresAt?: EpochMs | null
+  /** Moves the request to another time (an accepted alternative). */
+  slot?: RequestSlot
+  /** Replaces the proposed alternatives (`[]` removes them). */
+  proposals?: RequestSlot[]
+  cancellation?: { by: 'customer' | 'operator'; fee: boolean }
+  paymentStatus?: PaymentStatus
 }
 
 export type ChangeStatusResult =
@@ -103,18 +140,30 @@ export interface RequestsRepository {
   findRequest(tenantId: string, id: string): Promise<RequestRecord | null>
   /** Changes the status if it is still `change.from`, and logs the change. */
   changeStatus(tenantId: string, id: string, change: StatusChange): Promise<ChangeStatusResult>
-  /** Sets open requests whose deadline has passed to `expired`; returns them. */
+  /** Alternatives proposed for a request, earliest first. */
+  listProposals(tenantId: string, id: string): Promise<ProposalRecord[]>
+  /**
+   * Sets requests whose deadline has passed to `expired` (open requests waiting for the
+   * operator, and proposals waiting for the customer); returns them.
+   */
   expireOpenRequests(tenantId: string, now: EpochMs, notify?: MailKind[]): Promise<RequestRecord[]>
-  /** Note of the most recent status change (e.g. the message given when declining). */
-  lastStatusNote(tenantId: string, id: string): Promise<string | null>
-  /** Marks a confirmed appointment as paid (only from `open`). */
+  /** The most recent status change: where it came from and its note (e.g. a message). */
+  lastStatusChange(
+    tenantId: string,
+    id: string,
+  ): Promise<{ fromStatus: RequestStatus | null; note: string | null } | null>
+  /**
+   * Marks as paid (only from `open`): a confirmed appointment, or one the customer cancelled
+   * too late so that the amount stayed due.
+   */
   markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null>
   /**
    * Removes personal data that is no longer needed (decision of 2026-12-07):
    * - confirmed appointments that ended before `cutoff` and are not awaiting payment keep only
    *   the name: e-mail, phone and message are removed;
    * - declined, expired and cancelled requests last changed before `cutoff` lose all personal
-   *   data, including notes in the status log.
+   *   data, including notes in the status log – except late cancellations still awaiting payment.
+   * Proposed alternatives of such requests are removed as well.
    * Every request is processed once.
    */
   removePersonalData(tenantId: string, cutoff: EpochMs, now: EpochMs): Promise<RetentionResult>

@@ -51,11 +51,17 @@ export const mailKind = pgEnum('mail_kind', [
   'request_confirmed_customer',
   'request_declined_customer',
   'request_expired_customer',
+  'alternative_proposed_customer',
+  'alternative_accepted_operator',
+  'request_cancelled_customer',
+  'request_cancelled_operator',
 ])
 /** Languages of form, e-mails and operator pages (see `src/i18n/locale.ts`). */
 export const locale = pgEnum('locale', ['en', 'de'])
 /** Who sent a request, as declared by the sender: a person through the form or an AI assistant. */
 export const submitter = pgEnum('submitter', ['person', 'assistant'])
+/** Who cancelled a request. */
+export const cancelledBy = pgEnum('cancelled_by', ['customer', 'operator'])
 export const mailStatus = pgEnum('mail_status', ['pending', 'sent', 'failed'])
 /** `not_applicable` = paid via the studio, no payment status kept here. */
 export const paymentStatus = pgEnum('payment_status', ['not_applicable', 'open', 'paid'])
@@ -96,6 +102,8 @@ export const settings = pgTable('settings', {
   /** Whether an open request holds its slot until it expires; otherwise only confirmations block. */
   pendingRequestsBlock: boolean('pending_requests_block').notNull().default(false),
   requestExpiryHours: integer('request_expiry_hours').notNull().default(24),
+  /** A customer may cancel a confirmed appointment free of charge until this many hours before it. */
+  freeCancellationHours: integer('free_cancellation_hours').notNull().default(24),
   /** Language of the operator's notifications and pages. */
   operatorLocale: locale('operator_locale').notNull().default('en'),
   /** Links shown in the form next to the consent (K6); `null` = no link. */
@@ -266,6 +274,10 @@ export const requests = pgTable(
     currency: text('currency').notNull().default('CHF'),
     paymentReference: text('payment_reference'),
     paymentStatus: paymentStatus('payment_status').notNull().default('open'),
+    /** Set when the request was cancelled. */
+    cancelledBy: cancelledBy('cancelled_by'),
+    /** The customer cancelled too late: the full amount stays due (Pflichtenheft, 11.3). */
+    cancellationFee: boolean('cancellation_fee').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -273,6 +285,30 @@ export const requests = pgTable(
     uniqueIndex('requests_tenant_reference_key').on(t.tenantId, t.reference),
     index('requests_tenant_status_starts_idx').on(t.tenantId, t.status, t.startsAt),
   ],
+)
+
+/**
+ * Alternative times the operator proposed for a request (status `alternative_proposed`);
+ * the customer accepts one of them through their link (Pflichtenheft, section 6).
+ */
+export const requestProposals = pgTable(
+  'request_proposals',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    requestId: uuid('request_id')
+      .notNull()
+      .references(() => requests.id, { onDelete: 'cascade' }),
+    locationId: uuid('location_id')
+      .notNull()
+      .references(() => locations.id, { onDelete: 'restrict' }),
+    studioId: uuid('studio_id').references(() => studios.id, { onDelete: 'set null' }),
+    roomId: uuid('room_id').references(() => rooms.id, { onDelete: 'set null' }),
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('request_proposals_tenant_request_idx').on(t.tenantId, t.requestId)],
 )
 
 /** Log of all status changes (Pflichtenheft, section 12, «Betrieb»). */

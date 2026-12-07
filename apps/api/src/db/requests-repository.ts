@@ -1,11 +1,12 @@
 import type { EpochMs } from '@studio-booking/core'
-import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import type {
   ChangeStatusResult,
   ConflictGuard,
   CreateRequestResult,
   MailKind,
   NewRequest,
+  ProposalRecord,
   RequestRecord,
   RequestsRepository,
   RetentionResult,
@@ -14,7 +15,7 @@ import type {
 import type { Db } from './client'
 import { selectCommitments } from './commitments'
 import type { Executor } from './commitments'
-import { mailOutbox, requestEvents, requests } from './schema'
+import { mailOutbox, requestEvents, requestProposals, requests } from './schema'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const UNIQUE_VIOLATION = '23505'
@@ -43,6 +44,8 @@ function toRecord(row: typeof requests.$inferSelect): RequestRecord {
     amountRappen: row.amountRappen,
     currency: row.currency,
     paymentStatus: row.paymentStatus,
+    cancelledBy: row.cancelledBy,
+    cancellationFee: row.cancellationFee,
     createdAt: row.createdAt.getTime(),
   }
 }
@@ -200,10 +203,48 @@ export class DrizzleRequestsRepository implements RequestsRepository {
       const at = new Date(change.at)
       const [row] = await tx
         .update(requests)
-        .set({ status: change.to, updatedAt: at })
+        .set({
+          status: change.to,
+          updatedAt: at,
+          ...(change.expiresAt === undefined
+            ? {}
+            : { expiresAt: change.expiresAt === null ? null : new Date(change.expiresAt) }),
+          ...(change.slot
+            ? {
+                locationId: change.slot.locationId,
+                studioId: change.slot.studioId,
+                roomId: change.slot.roomId,
+                startsAt: new Date(change.slot.startsAt),
+                endsAt: new Date(change.slot.endsAt),
+              }
+            : {}),
+          ...(change.cancellation
+            ? { cancelledBy: change.cancellation.by, cancellationFee: change.cancellation.fee }
+            : {}),
+          ...(change.paymentStatus ? { paymentStatus: change.paymentStatus } : {}),
+        })
         .where(and(eq(requests.tenantId, tenantId), eq(requests.id, id)))
         .returning()
       if (!row) throw new Error('Update returned no row')
+      if (change.proposals) {
+        await tx
+          .delete(requestProposals)
+          .where(and(eq(requestProposals.tenantId, tenantId), eq(requestProposals.requestId, id)))
+        if (change.proposals.length > 0) {
+          await tx.insert(requestProposals).values(
+            change.proposals.map((slot) => ({
+              tenantId,
+              requestId: id,
+              locationId: slot.locationId,
+              studioId: slot.studioId,
+              roomId: slot.roomId,
+              startsAt: new Date(slot.startsAt),
+              endsAt: new Date(slot.endsAt),
+              createdAt: at,
+            })),
+          )
+        }
+      }
       await tx.insert(requestEvents).values({
         tenantId,
         requestId: id,
@@ -217,6 +258,23 @@ export class DrizzleRequestsRepository implements RequestsRepository {
     })
   }
 
+  async listProposals(tenantId: string, id: string): Promise<ProposalRecord[]> {
+    if (!UUID.test(id)) return []
+    const rows = await this.db
+      .select()
+      .from(requestProposals)
+      .where(and(eq(requestProposals.tenantId, tenantId), eq(requestProposals.requestId, id)))
+      .orderBy(asc(requestProposals.startsAt), asc(requestProposals.id))
+    return rows.map((row) => ({
+      id: row.id,
+      locationId: row.locationId,
+      studioId: row.studioId,
+      roomId: row.roomId,
+      startsAt: row.startsAt.getTime(),
+      endsAt: row.endsAt.getTime(),
+    }))
+  }
+
   async expireOpenRequests(
     tenantId: string,
     now: EpochMs,
@@ -224,49 +282,56 @@ export class DrizzleRequestsRepository implements RequestsRepository {
   ): Promise<RequestRecord[]> {
     return this.db.transaction(async (tx) => {
       const at = new Date(now)
-      const rows = await tx
-        .update(requests)
-        .set({ status: 'expired', updatedAt: at })
+      const due = await tx
+        .select({ id: requests.id, status: requests.status })
+        .from(requests)
         .where(
           and(
             eq(requests.tenantId, tenantId),
-            eq(requests.status, 'requested'),
+            inArray(requests.status, ['requested', 'alternative_proposed']),
             isNotNull(requests.expiresAt),
             lte(requests.expiresAt, at),
           ),
         )
+        .for('update')
+      if (due.length === 0) return []
+      const ids = due.map((row) => row.id)
+      const rows = await tx
+        .update(requests)
+        .set({ status: 'expired', updatedAt: at })
+        .where(and(eq(requests.tenantId, tenantId), inArray(requests.id, ids)))
         .returning()
-      if (rows.length > 0) {
-        await tx.insert(requestEvents).values(
-          rows.map((row) => ({
-            tenantId,
-            requestId: row.id,
-            fromStatus: 'requested' as const,
-            toStatus: 'expired' as const,
-            createdAt: at,
-          })),
+      await tx
+        .delete(requestProposals)
+        .where(
+          and(eq(requestProposals.tenantId, tenantId), inArray(requestProposals.requestId, ids)),
         )
-      }
-      await enqueue(
-        tx,
-        tenantId,
-        rows.map((row) => row.id),
-        notify,
-        at,
+      await tx.insert(requestEvents).values(
+        due.map((row) => ({
+          tenantId,
+          requestId: row.id,
+          fromStatus: row.status,
+          toStatus: 'expired' as const,
+          createdAt: at,
+        })),
       )
+      await enqueue(tx, tenantId, ids, notify, at)
       return rows.map(toRecord)
     })
   }
 
-  async lastStatusNote(tenantId: string, id: string): Promise<string | null> {
+  async lastStatusChange(
+    tenantId: string,
+    id: string,
+  ): Promise<{ fromStatus: RequestRecord['status'] | null; note: string | null } | null> {
     if (!UUID.test(id)) return null
     const [event] = await this.db
-      .select({ note: requestEvents.note })
+      .select({ fromStatus: requestEvents.fromStatus, note: requestEvents.note })
       .from(requestEvents)
       .where(and(eq(requestEvents.tenantId, tenantId), eq(requestEvents.requestId, id)))
       .orderBy(desc(requestEvents.createdAt), desc(requestEvents.id))
       .limit(1)
-    return event?.note ?? null
+    return event ?? null
   }
 
   async markPaid(tenantId: string, id: string, at: EpochMs): Promise<RequestRecord | null> {
@@ -278,7 +343,11 @@ export class DrizzleRequestsRepository implements RequestsRepository {
         and(
           eq(requests.tenantId, tenantId),
           eq(requests.id, id),
-          eq(requests.status, 'confirmed'),
+          // A confirmed appointment, or a late cancellation whose amount stayed due.
+          or(
+            eq(requests.status, 'confirmed'),
+            and(eq(requests.status, 'cancelled'), eq(requests.cancellationFee, true)),
+          ),
           eq(requests.paymentStatus, 'open'),
         ),
       )
@@ -329,10 +398,21 @@ export class DrizzleRequestsRepository implements RequestsRepository {
             isNull(requests.personalDataRemovedAt),
             inArray(requests.status, ['declined', 'expired', 'cancelled']),
             lte(requests.updatedAt, before),
+            // A late cancellation that is still owed keeps the contact data until it is paid.
+            or(eq(requests.cancellationFee, false), ne(requests.paymentStatus, 'open')),
           ),
         )
         .returning({ id: requests.id })
       if (anonymized.length > 0) {
+        await tx.delete(requestProposals).where(
+          and(
+            eq(requestProposals.tenantId, tenantId),
+            inArray(
+              requestProposals.requestId,
+              anonymized.map((row) => row.id),
+            ),
+          ),
+        )
         // A reason for declining may name the customer.
         await tx
           .update(requestEvents)

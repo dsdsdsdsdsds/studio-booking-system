@@ -126,6 +126,7 @@ export async function searchSlots(
   deps: SlotsServiceDeps,
   query: Pick<SlotsQuery, 'tenantSlug' | 'locations' | 'offer'>,
   requestedRange: (context: { now: EpochMs; timezone: string; horizonEnd: EpochMs }) => Interval,
+  options: { excludeRequestId?: string } = {},
 ): Promise<SlotSearch> {
   const now = deps.now()
   const config = await deps.repository.loadTenantConfig(query.tenantSlug)
@@ -186,10 +187,11 @@ export async function searchSlots(
     ),
     Promise.all(config.blockedSources.map(readFeed)),
     // Appointments at other locations matter up to one travel buffer away.
-    deps.repository.loadCommitments(config.tenantId, {
-      start: readRange.start - travel,
-      end: readRange.end + travel,
-    }),
+    deps.repository.loadCommitments(
+      config.tenantId,
+      { start: readRange.start - travel, end: readRange.end + travel },
+      options.excludeRequestId,
+    ),
   ])
 
   const slots = computeSlots({

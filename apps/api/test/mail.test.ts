@@ -1,7 +1,12 @@
 import { DAY, HOUR, MINUTE } from '@studio-booking/core'
 import { describe, expect, it } from 'vitest'
-import { signManageToken, verifyManageToken } from '../src/links/tokens'
-import { createMailPump, deliverMail, manageUrl } from '../src/mail/delivery'
+import {
+  signCustomerToken,
+  signManageToken,
+  verifyCustomerToken,
+  verifyManageToken,
+} from '../src/links/tokens'
+import { createMailPump, customerUrl, deliverMail, manageUrl } from '../src/mail/delivery'
 import { formatAppointment, formatDeadline, formatMoney } from '../src/mail/format'
 import {
   applyRetention,
@@ -47,6 +52,16 @@ describe('manage link tokens', () => {
       expect(verifyManageToken(candidate, NOW, LINK_SECRET)).toBeNull()
     }
     expect(verifyManageToken(token, NOW, 'another-secret-another-secret-123456')).toBeNull()
+  })
+
+  it('keeps operator and customer links apart', () => {
+    const customer = signCustomerToken('request-1', NOW + HOUR, LINK_SECRET)
+    expect(verifyCustomerToken(customer, NOW, LINK_SECRET)).toBe('request-1')
+    // A customer's link never opens the operator's page, and the other way round.
+    expect(verifyManageToken(customer, NOW, LINK_SECRET)).toBeNull()
+    expect(verifyCustomerToken(token, NOW, LINK_SECRET)).toBeNull()
+    // Relabelling the kind does not help: it is part of what is signed.
+    expect(verifyManageToken(customer.replace(/^c1/, 'v1'), NOW, LINK_SECRET)).toBeNull()
   })
 
   it('refuses to sign IDs that could break the token format', () => {
@@ -370,7 +385,7 @@ describe('loadEnv (e-mail settings)', () => {
 
 describe('languages', () => {
   it('writes to the customer in English by default, to the operator in her language', async () => {
-    const { deps, mailDeps, mailer } = requestDeps()
+    const { deps, mailDeps, mailer, requests } = requestDeps()
     await submitRequest(deps, anna({ locale: 'en', message: 'Back pain' }))
     await confirmRequest(deps, input)
     await deliverMail(mailDeps, 'default')
@@ -392,6 +407,8 @@ describe('languages', () => {
         'I will get back to you by Tuesday, 8 December 2026, 08:00.',
         'The appointment is only fixed once I confirm it; until then the time may still be given to someone else.',
         'You will receive the exact address with the confirmation.',
+        '',
+        `If you no longer need the appointment, you can withdraw the request here: ${customerUrl(requests.requests[0]!, mailDeps)}`,
         '',
         'Kind regards',
         'Pilates Beispiel',
