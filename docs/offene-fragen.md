@@ -42,6 +42,66 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     Vitest 2, Vite 5, Zod 3 und Drizzle ORM 0.38 auf; von allen gibt es neuere Hauptversionen.
     Vorerst belassen (alles grün) – Aktualisierung vor dem Ausbau entscheiden.
 
+### Kalender-Anbindung (neu, Session 3)
+
+13. **Dienstkonto statt OAuth:** Das Pflichtenheft (Abschnitt 8) nennt «OAuth für mein Konto»;
+    gebaut ist der Lesezugriff über ein Google-Dienstkonto (Scope `calendar.readonly`). Folge:
+    Jeder Kalender muss ausdrücklich mit der Dienstkonto-Adresse geteilt werden – auch die
+    Raum-Kalender der Studios. Können die Studios das, oder hat die Betreiberin dort das Recht
+    «Freigabe verwalten»? Falls nicht, braucht es OAuth mit ihrem Konto. Das Schreiben von
+    vorläufigen/bestätigten Terminen in den eigenen Kalender (Abschnitt 6) ist mit dem
+    Nur-Lese-Zugriff bewusst nicht möglich und später separat zu lösen.
+14. **«Frei» markierte und ganztägige Termine:** Google markiert ganztägige Termine standardmässig
+    als «Frei». Umgesetzt ist die vorsichtige Lesart (siehe Annahmen unten): In Belegungs- und
+    «Blockiert»-Kalendern blockiert auch ein «frei» markierter Termin; im «Verfügbar»-Kalender und
+    in Freigabefenster-Feeds zählt er nicht. Passt das, oder sollen «frei» markierte Termine in den
+    Studio-Kalendern den Raum nicht belegen?
+15. **Vorläufige Termine in Studio-Kalendern** (PTminder/Kenko, Status «tentative»): blockieren
+    aktuell den Raum. Richtig so?
+16. **Zeitzone für ganztägige und «floating» Termine:** Es gilt fest Europe/Zurich
+    (`DEFAULT_TIMEZONE`), nicht die Zeitzone aus `settings` des Mandanten. Für einen Mandanten in
+    der Schweiz gleichwertig; vor dem SaaS-Ausbau je Mandant auflösen.
+17. **Abruf nur bei Bedarf:** Kalender werden bei einer Slot-Abfrage geladen (danach 2 min
+    zwischengespeichert), es gibt keinen Hintergrund-Abgleich. Die erste Abfrage nach einer Pause
+    wartet auf alle Feeds (Zeitlimit je Abruf 10 s), und `last_synced_at` (A8) zeigt den letzten
+    Abruf, nicht einen regelmässigen Takt. Genügt das für den Lean Start, oder soll ein Job die
+    Feeds z. B. alle 5 min laden?
+18. **Einladungen im eigenen Kalender:** Ein Termin, den die Betreiberin abgelehnt hat, blockiert
+    im «Blockiert»-Kalender trotzdem (der Antwortstatus wird nicht ausgewertet). Relevant, falls
+    dort Einladungen landen.
+
+## Annahmen in der Kalender-Anbindung
+
+Für iCal-Feeds und Google Calendar gleich umgesetzt (`apps/api/src/calendar/events.ts`) und mit
+Tests belegt. Grundsatz: Jeder Zweifelsfall führt zu weniger Slots.
+
+| Termin                             | Belegungs-Feed, «Blockiert» (nimmt Zeit weg) | «Verfügbar», Freigabefenster (gibt Zeit frei) |
+| ---------------------------------- | -------------------------------------------- | --------------------------------------------- |
+| abgesagt (`STATUS:CANCELLED`)      | zählt nicht                                  | zählt nicht                                   |
+| «frei» (`TRANSP:TRANSPARENT`)      | blockiert trotzdem                           | zählt nicht                                   |
+| vorläufig (`STATUS:TENTATIVE`)     | blockiert                                    | zählt nicht                                   |
+| ganztägig                          | blockiert den ganzen Tag (00:00–24:00 lokal) | zählt nicht                                   |
+| ohne Dauer (Start = Ende)          | zählt nicht                                  | zählt nicht                                   |
+| Google «Arbeitsort» (Büro/Zuhause) | zählt nicht                                  | zählt nicht                                   |
+
+- **«Floating» Zeiten** (ohne Zeitzone) und ganztägige Daten werden als Europe/Zurich gelesen.
+  Zeiten mit `TZID` gelten in dieser Zone, auch wenn sie nicht Europe/Zurich ist.
+- **Serientermine** behalten ihre Uhrzeit über die Zeitumstellung (09:00 bleibt 09:00). Ausnahmen
+  (`EXDATE`), verschobene und abgesagte Einzeltermine (`RECURRENCE-ID`) werden berücksichtigt;
+  ein verschobener Einzeltermin gilt nur an seiner neuen Zeit.
+- **Nicht unterstützt und deshalb als «Feed unlesbar» behandelt** (Raum gilt als belegt): Änderungen
+  «dieser und alle folgenden» per `RECURRENCE-ID;RANGE=THISANDFUTURE`, unbekannte Zeitzonen-Namen
+  ohne `VTIMEZONE`, Serien mit mehr als 50 000 Wiederholungen. Google exportiert nichts davon.
+- **Unlesbarer Feed:** HTTP-Fehler, Zeitüberschreitung, HTML statt Kalender, Termin ohne Start
+  oder ein Fehler auf einer späteren Google-Seite verwerfen den ganzen Abruf; es gibt nie einen
+  halben Stand.
+- **Letzter guter Stand:** Bei einem Fehler wird der zuletzt gelesene Stand mit seinem
+  ursprünglichen Abrufzeitpunkt weiterverwendet, höchstens bis zur maximalen Feed-Dauer (1 h).
+  Ein neuer Versuch folgt frühestens nach der Cache-Dauer (2 min).
+- **Ohne Google-Zugangsdaten** gelten bei `CALENDAR_PROVIDER=live` alle Google-Quellen als
+  unerreichbar; iCal-Feeds funktionieren weiter.
+- **Fehlertexte** in `last_sync_error` und im Log enthalten nie den iCal-Link oder die Kalender-ID.
+
 ## Annahmen in der Verfügbarkeitslogik
 
 - **Vorlauf und Horizont** beziehen sich auf den Slot-Start und sind exakte Zeitspannen: frühester

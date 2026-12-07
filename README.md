@@ -33,11 +33,55 @@ pnpm dev                             # API auf http://localhost:3000
 curl 'http://localhost:3000/v1/slots?locations=zug,zuerich&offer=einzelstunde'
 ```
 
-Google/iCal sind noch nicht angebunden. Für die lokale Entwicklung legt der Seed mit
-`SEED_DEV_CALENDARS=true` (in `.env.example` gesetzt) Platzhalter-Kalenderquellen an, und
-`CALENDAR_PROVIDER=fixture` liefert dazu erfundene Daten (täglich 08:00–18:00 verfügbar, Räume
-frei). Ohne den Schalter gibt es keine Kalenderquellen und damit keine Slots (fehlende Daten gelten
-als «belegt»). In Produktion beide Variablen nicht setzen.
+Für die lokale Entwicklung legt der Seed mit `SEED_DEV_CALENDARS=true` (in `.env.example`
+gesetzt) Platzhalter-Kalenderquellen an, und `CALENDAR_PROVIDER=fixture` liefert dazu erfundene
+Daten (täglich 08:00–18:00 verfügbar, Räume frei). Ohne den Schalter gibt es keine Kalenderquellen
+und damit keine Slots (fehlende Daten gelten als «belegt»). In Produktion `SEED_DEV_CALENDARS`
+nicht setzen und `CALENDAR_PROVIDER=live` verwenden (nächster Abschnitt).
+
+## Kalender anbinden
+
+Das System liest Kalender nur, es schreibt nie hinein. Unterstützt sind Google-Kalender (über ein
+Dienstkonto) und iCal-Links. Die Anbindung ist gebaut und mit Beispiel-Feeds getestet, aber noch
+nicht gegen echte Kalender geprüft. Dafür braucht es von der Betreiberin:
+
+1. **Google-Dienstkonto anlegen** (einmalig): in der Google Cloud Console ein Projekt erstellen,
+   die «Google Calendar API» aktivieren, ein Dienstkonto anlegen (keine Rollen nötig) und dafür
+   einen JSON-Schlüssel erzeugen. Aus der JSON-Datei werden `client_email` und `private_key`
+   gebraucht. Die Datei auf sicherem Weg übergeben – nicht per E-Mail, nie ins Repository.
+2. **Kalender für das Dienstkonto freigeben:** jeden Google-Kalender, den das System lesen soll,
+   in den Kalender-Einstellungen unter «Für bestimmte Personen freigeben» mit der Adresse des
+   Dienstkontos (`…@….iam.gserviceaccount.com`) teilen, Berechtigung «Alle Termindetails
+   ansehen». Das betrifft:
+   - den eigenen Kalender «Verfügbar» je Standort (Zug, Zürich),
+   - den eigenen Kalender «Blockiert»,
+   - je Raum den Kalender, in den das Studio synchronisiert (PTminder in Zug, Kenko in Zürich).
+     Gehört dieser Kalender dem Studio, muss das Studio ihn mit der Dienstkonto-Adresse teilen
+     (oder der Betreiberin das Recht «Freigabe verwalten» geben).
+3. **Kalender-IDs liefern:** je Kalender die «Kalender-ID» aus den Einstellungen («Kalender
+   integrieren»), mit Angabe, wozu er gehört (Standort bzw. Studio und Raum).
+4. **iCal-Links der Studios liefern**, falls ein Studio statt eines Google-Kalenders einen
+   abonnierbaren Link anbietet (geheime Adresse im iCal-Format, `https://…` oder `webcal://…`),
+   wieder mit Studio und Raum. iCal-Links sind Geheimnisse und gehören nur in die Datenbank.
+5. **Je Raum bestätigen:** Bedeuten die Termine «belegt» oder «Freigabefenster»? Und die echten
+   Öffnungszeiten der Studios (offene Fragen 1 und 5).
+
+Einrichten (durch die Entwicklung):
+
+- `apps/api/.env`: `CALENDAR_PROVIDER=live`, `GOOGLE_SERVICE_ACCOUNT_EMAIL` und
+  `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` (Schlüssel einzeilig mit `\n`, in Anführungszeichen). Ohne
+  diese beiden Werte startet die API trotzdem; Google-Kalender gelten dann als nicht erreichbar.
+- Je Kalender eine Zeile in `calendar_sources` (Rolle `room` / `own_availability` /
+  `own_blocked`, Typ `google` / `ical`, `external_ref` = Kalender-ID bzw. iCal-Link, Semantik).
+  Eine Oberfläche dafür gibt es noch nicht.
+- Kontrolle: `last_synced_at` und `last_sync_error` in `calendar_sources` zeigen je Quelle den
+  letzten erfolgreichen Abruf bzw. den letzten Fehler; dieselben Fehler stehen im Log der API.
+
+Verhalten: Kalender werden bei einer Slot-Abfrage geladen und 2 Minuten zwischengespeichert
+(`CALENDAR_CACHE_TTL_SECONDS`). Fällt ein Kalender aus, gilt der letzte gelesene Stand noch
+höchstens 1 Stunde; danach zählt der Raum als belegt bzw. die Verfügbarkeit als nicht vorhanden.
+Welche Termine wie zählen (ganztägig, «frei», vorläufig, abgesagt), steht unter den Annahmen in
+[docs/offene-fragen.md](docs/offene-fragen.md).
 
 ## Prüfen
 
@@ -49,8 +93,10 @@ pnpm test
 
 ## Status
 
-Stand 2026-12-06: Abhängigkeiten sind installiert und im `pnpm-lock.yaml` festgehalten, die erste
-Drizzle-Migration liegt unter `apps/api/drizzle/`. `pnpm lint`, `pnpm typecheck` und `pnpm test`
-sind grün; Migration, Seed und `GET /v1/slots` wurden gegen ein lokales Postgres 16 geprüft.
-Noch nicht umgesetzt: Google-/iCal-Anbindung, Anfrage absenden, E-Mails, QR-Rechnung, Deployment.
+Stand 2026-12-07: Die Kalender-Anbindung ist gebaut – iCal-Feeds und Google Calendar (Dienstkonto,
+nur lesend), Zwischenspeicher mit Rückfall auf den letzten guten Stand, `CALENDAR_PROVIDER=live`.
+Getestet ist sie mit Beispiel-Feeds und einem gefälschten HTTP-Client sowie von Hand gegen einen
+lokalen Feed-Server; **der Test gegen echte Kalender steht aus** (siehe «Kalender anbinden»).
+`pnpm lint`, `pnpm typecheck`, `pnpm test` und `pnpm format:check` sind grün.
+Noch nicht umgesetzt: Kalenderquellen erfassen, Anfrage absenden, E-Mails, QR-Rechnung, Deployment.
 Details im Abschnitt «Stand» in [CLAUDE.md](CLAUDE.md).

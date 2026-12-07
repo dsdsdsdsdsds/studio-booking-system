@@ -33,13 +33,47 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
   - `src/slots/service.ts` – `getSlots(deps, query)`: lädt Konfiguration und Termine über
     `SlotsRepository`, Kalender über `CalendarProvider`, ruft `computeSlots` auf. Frameworkfrei
     und mit In-Memory-Implementierungen getestet.
-  - `src/calendar/provider.ts` – `CalendarProvider`-Interface (nur lesend). Implementierungen:
-    In-Memory (Tests), Dev-Fixture, «Unavailable». Google Calendar und iCal folgen.
+  - `src/calendar/` – Kalender lesen (nie schreiben). `provider.ts`: Interface `CalendarProvider`
+    (`getFeed(source, range)`) und `CalendarSyncRecorder`.
+    - `ical.ts` – iCal-Feeds (`type = ical`, `externalRef` = Feed-URL). Parsen und Serienregeln mit
+      **ical.js** (siehe unten); die Umrechnung Wandzeit → Zeitpunkt macht der Core (`zonedToUtc`).
+    - `google.ts` + `google-auth.ts` – Google Calendar (`type = google`, `externalRef` =
+      Kalender-ID) über `events.list` (`singleEvents=true`, paginiert). Dienstkonto ohne SDK: JWT
+      (RS256, `node:crypto`) → Access-Token, Scope `calendar.readonly`.
+    - `events.ts` – `selectIntervals`: **eine** Stelle entscheidet für beide Provider, welche
+      Termine zählen (abgesagt, «frei», vorläufig, ganztägig; siehe `docs/offene-fragen.md`).
+    - `caching.ts` – `CachingCalendarProvider`: verteilt nach `type`, Zwischenspeicher je Quelle
+      (Standard 2 min, lädt jeweils jetzt … +43 Tage). Schlägt ein Abruf fehl, bleibt der letzte
+      gute Stand mit **ursprünglichem** `fetchedAt` – der Core verwirft ihn nach 1 h. Führt
+      `last_synced_at`/`last_sync_error` über `CalendarSyncRecorder` nach.
+    - `factory.ts` – `createCalendarProvider`: `live` / `fixture` / sonst «alles unerreichbar».
+    - `http.ts` (`FetchLike`, Zeitüberschreitung), `errors.ts` (`CalendarFetchError`),
+      `in-memory.ts` (Tests, Dev-Fixture, «Unavailable»).
+    - `fetch` und Uhr werden injiziert; Tests laufen gegen `test/calendar/feeds/` und einen
+      gefälschten HTTP-Client, nie gegen das Netz.
   - `src/routes/` – dünne HTTP-Schicht. `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`
-  - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`.
+  - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`,
+    `DrizzleCalendarSyncRepository` (Sync-Status je Kalenderquelle).
     Migrationen in `apps/api/drizzle/` (von `drizzle-kit generate` erzeugt, nie von Hand editieren).
 - `packages/widget` – Buchungsformular (Vue), später zusätzlich als Web Component. Nur Gerüst.
 - `apps/admin` – noch nicht angelegt (Lean Start: signierte Links in E-Mails).
+
+### Kalender-Anbindung: Entscheide
+
+- **ical.js** (Mozilla/kewisch, MPL-2.0, keine Abhängigkeiten, aktiv gepflegt, TypeScript-Typen)
+  für Parsen und `RRULE`-Expansion. Gewählt statt `node-ical` (zieht `rrule` und Zeitzonen-Pakete
+  nach, Serien über die Zeitumstellung dort fehleranfällig) und statt `rrule` allein (kein Parser).
+  Serien werden auf «floating» Wandzeit expandiert und erst danach mit `Intl` in Zeitpunkte
+  umgerechnet; `UNTIL`, `EXDATE` und `RECURRENCE-ID` werden als Zeitpunkte verglichen. So hängt
+  nichts von der Qualität der `VTIMEZONE`-Blöcke im Feed ab (nur für Nicht-IANA-Namen wie
+  «W. Europe Standard Time» wird der `VTIMEZONE` des Feeds benutzt).
+- **Kein Google-SDK:** `fetch` + `node:crypto` genügen für Dienstkonto-Token und `events.list`.
+- **Fehlermeldungen und Logs enthalten nie Feed-URL, Kalender-ID oder Schlüssel** (iCal-Links sind
+  Geheimnisse). `CalendarFetchError`-Texte entsprechend knapp halten.
+- Ein nicht lesbarer oder nicht parsbarer Feed ist ein Fehler (Exception), nie eine leere Liste.
+- Umgebungsvariablen: `CALENDAR_PROVIDER` (`live` | `fixture` | sonst sicher),
+  `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`,
+  `CALENDAR_CACHE_TTL_SECONDS`, `CALENDAR_FETCH_TIMEOUT_MS` (siehe `apps/api/.env.example`).
 
 ## Datenmodell
 
@@ -87,27 +121,28 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
 
 ## Stand
 
-Zweite Session (2026-12-06), mit Zugriff auf die npm-Registry. Das Gerüst der ersten Session ist
-jetzt vollständig installiert und ausgeführt:
+Dritte Session (2026-12-07): Kalender-Anbindung gebaut, **ohne echte Zugangsdaten** – alles ist
+gegen Beispiel-Feeds im Repo und einen gefälschten HTTP-Client getestet, noch nie gegen echte
+Kalender.
 
-- `pnpm install` läuft ohne Peer-Dependency-Warnungen; die Versionsbereiche in den `package.json`
-  blieben unverändert, `pnpm-lock.yaml` ist eingecheckt (u. a. TypeScript 5.9, ESLint 9,
-  typescript-eslint 8, Vitest 2, Vite 5, Hono 4, Drizzle ORM 0.38 / Kit 0.30, Zod 3, Vue 3.5).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test` und `pnpm format:check` sind grün (core 57 Tests, api
-  21 Tests inkl. `slots.route.test.ts`; das Widget hat noch keine Tests). Einzige Korrektur am
-  Code: `apps/api/src/slots/service.ts` mit dem installierten Prettier neu formatiert.
-- Migration `apps/api/drizzle/0000_wooden_baron_zemo.sql` erzeugt und eingecheckt. Gegen ein
-  lokales Postgres 16 geprüft: `pnpm db:migrate`, `pnpm db:seed` (zweimal, idempotent), API mit
-  `CALENDAR_PROVIDER=fixture`: `/health` und `/v1/slots` antworten mit 200.
-- Der Seed legt ohne Schalter keine Kalenderquellen an, `/v1/slots` liefert dann eine leere
-  Slot-Liste (gewollt, Sicherheitsprinzip). Nur für die lokale Entwicklung: `SEED_DEV_CALENDARS=true`
-  legt Platzhalter-Quellen an (`db/seed-dev-calendars.ts`), die mit `CALENDAR_PROVIDER=fixture`
-  Slots ergeben. Mit von Hand eingefügten Kalenderquellen und einem
-  bestätigten Termin lieferte `DrizzleSlotsRepository` + Fixture-Provider die erwarteten Slots
-  (Termin blockiert, Reisezeit-Puffer am anderen Standort).
-- `vite build` des Widgets läuft durch. Nicht geprüft: `docker compose up` (lokal lief Postgres
-  direkt).
-- Schemaänderungen ab jetzt: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
+- iCal-Provider, Google-Calendar-Provider (Dienstkonto, nur lesend), `CachingCalendarProvider`
+  und `CALENDAR_PROVIDER=live` stehen (Details oben unter «Architektur»). Fehlen bei `live` die
+  Google-Zugangsdaten, startet die API mit Warnung; Google-Quellen gelten als unerreichbar.
+- `CalendarSource` trägt neu `tenantId` (für Cache-Schlüssel und Sync-Status). Keine
+  Schemaänderung, keine neue Migration.
+- Core: nur `isValidTimeZone` ergänzt (mit Test), fachlich unverändert.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 58 Tests, api 103).
+- Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
+  aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
+  ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
+- Der Seed legt ohne Schalter keine Kalenderquellen an. Nur für die lokale Entwicklung legt
+  `SEED_DEV_CALENDARS=true` Platzhalter-Quellen an (`db/seed-dev-calendars.ts`, parallele Session
+  vom 2026-12-07); sie ergeben nur mit `CALENDAR_PROVIDER=fixture` Slots, mit `live` sind sie
+  unerreichbar (`external_ref = dev-fixture` ist weder Feed-URL noch Kalender-ID).
+- Stand der zweiten Session unverändert gültig: Migration `0000_wooden_baron_zemo.sql`,
+  Seed idempotent, `vite build` des Widgets läuft; `docker compose up` nie geprüft.
+- Schemaänderungen: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
 
-Nächste Schritte: Google-Calendar-/iCal-Provider, «Anfrage absenden», E-Mails mit signierten
-Links, QR-Rechnung, Deployment. Offene Fragen siehe `docs/offene-fragen.md`.
+Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
+README «Kalender anbinden»), Kalenderquellen erfassen, «Anfrage absenden», E-Mails mit signierten
+Links, QR-Rechnung, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–18).
