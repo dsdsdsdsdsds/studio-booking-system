@@ -1,3 +1,5 @@
 export { default as BookingWidget } from './BookingWidget.vue'
 export { createApi } from './api'
 export type { BookingApi, Location, Offer, PublicConfig, Receipt, Slot } from './api'
+export { DEFAULT_LOCALE, LOCALES } from './messages'
+export type { Locale } from './messages'

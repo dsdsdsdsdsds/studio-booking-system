@@ -1,19 +1,30 @@
 import type { Slot } from './api'
+import type { Messages } from './messages'
 
-const dayFormat = new Intl.DateTimeFormat('de-CH', {
-  timeZone: 'UTC',
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-})
+const dayFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** en-GB puts no comma after the weekday; one reads better in a list of dates. */
+function withComma(text: string): string {
+  return text.replace(/^(\p{L}+) (?=\d)/u, '$1, ')
+}
 
 /**
- * `Mittwoch, 9. Dezember` for a local date `YYYY-MM-DD`. The API already delivers wall-clock
- * time of the location, so no time zone conversion happens in the browser.
+ * `Wednesday, 9 December` / `Mittwoch, 9. Dezember` for a local date `YYYY-MM-DD`. The API already
+ * delivers wall-clock time of the location, so no time zone conversion happens in the browser.
  */
-export function formatDay(localDate: string): string {
+export function formatDay(localDate: string, m: Messages): string {
+  let format = dayFormats.get(m.intlLocale)
+  if (!format) {
+    format = new Intl.DateTimeFormat(m.intlLocale, {
+      timeZone: 'UTC',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    })
+    dayFormats.set(m.intlLocale, format)
+  }
   const [year, month, day] = localDate.split('-').map(Number) as [number, number, number]
-  return dayFormat.format(Date.UTC(year, month - 1, day, 12))
+  return withComma(format.format(Date.UTC(year, month - 1, day, 12)))
 }
 
 /** `10:00` from `YYYY-MM-DDTHH:MM`. */
@@ -21,39 +32,41 @@ export function formatTime(localStart: string): string {
   return localStart.slice(11, 16)
 }
 
-/** `Mittwoch, 9. Dezember, 10:00 Uhr` */
-export function formatSlot(localStart: string): string {
-  return `${formatDay(localStart.slice(0, 10))}, ${formatTime(localStart)} Uhr`
+/** `Wednesday, 9 December, 10:00` / `Mittwoch, 9. Dezember, 10:00 Uhr` */
+export function formatSlot(localStart: string, m: Messages): string {
+  return `${formatDay(localStart.slice(0, 10), m)}, ${formatTime(localStart)}${m.clockSuffix}`
 }
 
-/** `CHF 140.–` resp. `CHF 180.50` from an amount in Rappen. */
+/** `CHF 140` resp. `CHF 180.50` from an amount in Rappen. */
 export function formatPrice(rappen: number, currency: string): string {
   const francs = Math.trunc(rappen / 100)
   const rest = rappen % 100
-  return `${currency} ${francs}.${rest === 0 ? '–' : String(rest).padStart(2, '0')}`
+  return rest === 0
+    ? `${currency} ${francs}`
+    : `${currency} ${francs}.${String(rest).padStart(2, '0')}`
 }
 
-/** `Dienstag, 8. Dezember, 08:00 Uhr` in the given time zone, for the answer deadline. */
-export function formatDeadline(iso: string, timezone: string): string {
-  const format = new Intl.DateTimeFormat('de-CH', {
+/** `Tuesday, 8 December, 08:00` in the given time zone, for the answer deadline. */
+export function formatDeadline(iso: string, timezone: string, m: Messages): string {
+  const instant = new Date(iso)
+  const day = new Intl.DateTimeFormat(m.intlLocale, {
     timeZone: timezone,
     weekday: 'long',
     day: 'numeric',
     month: 'long',
+  }).format(instant)
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone,
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  })
-  const parts = Object.fromEntries(
-    format.formatToParts(new Date(iso)).map((p) => [p.type, p.value]),
-  )
-  return `${parts.weekday}, ${parts.day}. ${parts.month}, ${parts.hour}:${parts.minute} Uhr`
+  }).format(instant)
+  return `${withComma(day)}, ${time}${m.clockSuffix}`
 }
 
 export interface SlotDay {
   /** `YYYY-MM-DD` */
   date: string
-  label: string
   slots: Slot[]
 }
 
@@ -64,7 +77,7 @@ export function groupByDay(slots: readonly Slot[]): SlotDay[] {
     const date = slot.localStart.slice(0, 10)
     let day = days[days.length - 1]
     if (!day || day.date !== date) {
-      day = { date, label: formatDay(date), slots: [] }
+      day = { date, slots: [] }
       days.push(day)
     }
     day.slots.push(slot)

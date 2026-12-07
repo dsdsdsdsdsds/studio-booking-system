@@ -27,6 +27,8 @@ const config: PublicConfig = {
   ],
   answerWithinHours: 24,
   requestsHoldSlot: false,
+  privacyUrl: 'https://example.test/datenschutz',
+  termsUrl: 'https://example.test/agb',
 }
 
 const slot = (localStart: string, location: string, area: string | null = null): Slot => ({
@@ -56,11 +58,16 @@ const receipt = {
 function setup(
   overrides: Partial<BookingApi> = {},
   results: SubmitResult[] = [{ ok: true, receipt }],
+  props: { locale?: string; privacyUrl?: string } = { locale: 'de' },
 ) {
   const sent: RequestInput[] = []
-  const queries: { locations: string[]; offer: string }[] = []
+  const queries: { locations: string[]; offer: string; locale: string }[] = []
+  const configLocales: string[] = []
   const api: BookingApi = {
-    getConfig: async () => config,
+    getConfig: async (locale) => {
+      configLocales.push(locale)
+      return config
+    },
     getSlots: async (query) => {
       queries.push(query)
       return slots
@@ -72,15 +79,10 @@ function setup(
     ...overrides,
   }
   const wrapper = mount(BookingWidget, {
-    props: {
-      apiBaseUrl: 'https://api.example.test',
-      privacyUrl: 'https://example.test/datenschutz',
-      termsUrl: 'https://example.test/agb',
-      api,
-    },
+    props: { apiBaseUrl: 'https://api.example.test', api, ...props },
     attachTo: document.body,
   })
-  return { wrapper, sent, queries }
+  return { wrapper, sent, queries, configLocales }
 }
 
 type Wrapper = ReturnType<typeof setup>['wrapper']
@@ -108,13 +110,13 @@ async function fillContact(wrapper: Wrapper) {
 describe('BookingWidget', () => {
   it('shows offers with duration and price and all locations preselected', async () => {
     const { wrapper } = setup()
-    expect(wrapper.text()).toContain('Termine werden geladen')
+    expect(wrapper.text()).toContain('Wird geladen')
     await flushPromises()
     const text = wrapper.text()
     expect(text).toContain('Schritt 1 von 3')
     expect(text).toContain('Assessment')
-    expect(text).toContain('90 Min. · CHF 180.–')
-    expect(text).toContain('60 Min. · CHF 140.–')
+    expect(text).toContain('90 Min. · CHF 180')
+    expect(text).toContain('60 Min. · CHF 140')
     const boxes = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]')
     expect(boxes.map((b) => [b.element.value, b.element.checked])).toEqual([
       ['zug', true],
@@ -138,7 +140,9 @@ describe('BookingWidget', () => {
   it('lists the free times by day, next first, grouped by place', async () => {
     const { wrapper, queries } = setup()
     await toTimes(wrapper)
-    expect(queries).toEqual([{ locations: ['zug', 'zuerich'], offer: 'einzelstunde' }])
+    expect(queries).toEqual([
+      { locations: ['zug', 'zuerich'], offer: 'einzelstunde', locale: 'de' },
+    ])
     expect(wrapper.text()).toContain('Schritt 2 von 3')
     expect(wrapper.findAll('.bw-day-title').map((h) => h.text())).toEqual([
       'Mittwoch, 9. Dezember',
@@ -219,12 +223,17 @@ describe('BookingWidget', () => {
     await toContact(wrapper)
     const text = wrapper.text().replace(/\s+/g, ' ')
     expect(text).toContain('Schritt 3 von 3')
-    expect(text).toContain('Einzelstunde (60 Min., CHF 140.–)')
+    expect(text).toContain('Einzelstunde (60 Min., CHF 140)')
     expect(text).toContain('Mittwoch, 9. Dezember, 09:00 Uhr')
     expect(text).toContain('Zug – 5 Gehminuten vom Bahnhof Zug')
     expect(text).toContain('Das ist eine Anfrage, noch keine Buchung.')
     expect(text).toContain('innert 24 Stunden')
     expect(text).toContain('Die Zeit ist erst mit der Bestätigung reserviert.')
+    expect(wrapper.find('.bw-hint').text()).toBe(
+      'Das ist eine Anfrage, noch keine Buchung. Du erhältst innert 24 Stunden eine Antwort. ' +
+        'Die Zeit ist erst mit der Bestätigung reserviert. ' +
+        'Es gelten die AGB und Stornobedingungen.',
+    )
     expect(wrapper.findAll('a').map((a) => a.attributes('href'))).toEqual([
       'https://example.test/datenschutz',
       'https://example.test/agb',
@@ -263,6 +272,7 @@ describe('BookingWidget', () => {
         phone: '079 000 00 00',
         message: 'Rückenprobleme',
         website: '',
+        locale: 'de',
       },
     ])
     const text = wrapper.text().replace(/\s+/g, ' ')
@@ -337,5 +347,97 @@ describe('BookingWidget', () => {
     })
     await flushPromises()
     expect(wrapper.find('[role="alert"]').text()).toContain('im Moment nicht erreichbar')
+  })
+
+  it('tells whoever reads the raw page to leave the honeypot empty', async () => {
+    const { wrapper } = setup()
+    await toContact(wrapper)
+    expect(wrapper.find('label[for="bw-website"]').text()).toBe('Dieses Feld bitte leer lassen')
+  })
+
+  it('takes the links for the consent from the operator, unless the page sets its own', async () => {
+    const own = setup({}, [], { locale: 'de', privacyUrl: 'https://own.example.test/privacy' })
+    await toContact(own.wrapper)
+    expect(own.wrapper.findAll('a').map((a) => a.attributes('href'))).toEqual([
+      'https://own.example.test/privacy',
+      'https://example.test/agb',
+    ])
+
+    const none = setup({ getConfig: async () => ({ ...config, privacyUrl: null, termsUrl: null }) })
+    await toContact(none.wrapper)
+    expect(none.wrapper.findAll('a')).toHaveLength(0)
+    expect(none.wrapper.text()).toContain('verwendet werden.')
+  })
+})
+
+describe('BookingWidget in English (the default)', () => {
+  it('shows every step in English and sends the language along', async () => {
+    const { wrapper, sent, queries, configLocales } = setup({}, undefined, {})
+    await flushPromises()
+    expect(configLocales).toEqual(['en'])
+    expect(wrapper.find('section').attributes('lang')).toBe('en')
+    let text = wrapper.text().replace(/\s+/g, ' ')
+    expect(text).toContain('Step 1 of 3')
+    expect(text).toContain('What would you like to request?')
+    expect(text).toContain('90 min · CHF 180')
+
+    await wrapper.find('input[value="einzelstunde"]').setValue(true)
+    await wrapper.find('button.bw-button').trigger('click')
+    await flushPromises()
+    expect(queries[0]?.locale).toBe('en')
+    expect(wrapper.findAll('.bw-day-title')[0]!.text()).toBe('Wednesday, 9 December')
+    expect(wrapper.find('button.bw-slot').attributes('aria-label')).toBe(
+      'Wednesday, 9 December, 09:00, Zug – 5 Gehminuten vom Bahnhof Zug',
+    )
+
+    await wrapper.find('button.bw-slot').trigger('click')
+    await flushPromises()
+    text = wrapper.text().replace(/\s+/g, ' ')
+    expect(text).toContain('Your details')
+    expect(text).toContain('This is a request, not yet a booking.')
+    expect(text).toContain('within 24 hours')
+    expect(text).toContain('The time is only reserved once it is confirmed.')
+    expect(text).toContain('The terms and cancellation conditions apply.')
+    // Exactly as rendered, including the spaces between the sentences.
+    expect(wrapper.find('.bw-hint').text()).toBe(
+      'This is a request, not yet a booking. You will receive an answer within 24 hours. ' +
+        'The time is only reserved once it is confirmed. ' +
+        'The terms and cancellation conditions apply.',
+    )
+    expect(wrapper.find('label[for="bw-website"]').text()).toBe('Leave this field empty')
+
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('#bw-name-error').text()).toBe('Please enter your name.')
+
+    await fillContact(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(sent[0]?.locale).toBe('en')
+    text = wrapper.text().replace(/\s+/g, ' ')
+    expect(text).toContain('Thank you, your request has been received')
+    expect(text).toContain('You will receive an answer by e-mail by Tuesday, 8 December, 08:00.')
+    // No German left over.
+    expect(text).not.toMatch(/Anfrage|Termin|Uhr|Schritt/)
+  })
+
+  it('accepts regional tags and falls back to English for unknown languages', async () => {
+    const swiss = setup({}, undefined, { locale: 'de-CH' })
+    await flushPromises()
+    expect(swiss.wrapper.text()).toContain('Schritt 1 von 3')
+    const french = setup({}, undefined, { locale: 'fr' })
+    await flushPromises()
+    expect(french.wrapper.text()).toContain('Step 1 of 3')
+  })
+
+  it('switches language while the form is open and reloads translated names', async () => {
+    const { wrapper, configLocales, queries } = setup({}, undefined, { locale: 'en' })
+    await toTimes(wrapper)
+    expect(wrapper.text()).toContain('When suits you?')
+    await wrapper.setProps({ locale: 'de' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Wann passt es dir?')
+    expect(configLocales).toEqual(['en', 'de'])
+    expect(queries.map((q) => q.locale)).toEqual(['en', 'de'])
   })
 })

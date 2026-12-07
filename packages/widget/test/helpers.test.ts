@@ -9,6 +9,7 @@ import {
   formatTime,
   groupByDay,
 } from '../src/format'
+import { DEFAULT_LOCALE, LOCALES, MESSAGES, resolveLocale } from '../src/messages'
 import { validateContact } from '../src/validation'
 
 const slot = (localStart: string, location = 'zug'): Slot => ({
@@ -20,26 +21,30 @@ const slot = (localStart: string, location = 'zug'): Slot => ({
 })
 
 describe('formatting', () => {
+  const { en, de } = MESSAGES
+
   it('writes days and times from the wall-clock time the API delivers', () => {
-    expect(formatDay('2026-12-09')).toBe('Mittwoch, 9. Dezember')
+    expect(formatDay('2026-12-09', en)).toBe('Wednesday, 9 December')
+    expect(formatDay('2026-12-09', de)).toBe('Mittwoch, 9. Dezember')
     expect(formatTime('2026-12-09T09:30')).toBe('09:30')
-    expect(formatSlot('2026-12-09T09:30')).toBe('Mittwoch, 9. Dezember, 09:30 Uhr')
+    expect(formatSlot('2026-12-09T09:30', en)).toBe('Wednesday, 9 December, 09:30')
+    expect(formatSlot('2026-12-09T09:30', de)).toBe('Mittwoch, 9. Dezember, 09:30 Uhr')
     // The day never shifts, whatever the time zone of the browser.
-    expect(formatDay('2027-03-28')).toBe('Sonntag, 28. März')
-    expect(formatDay('2026-01-01')).toBe('Donnerstag, 1. Januar')
+    expect(formatDay('2027-03-28', de)).toBe('Sonntag, 28. März')
+    expect(formatDay('2026-01-01', en)).toBe('Thursday, 1 January')
   })
 
-  it('writes prices the Swiss way', () => {
-    expect(formatPrice(14_000, 'CHF')).toBe('CHF 140.–')
+  it('writes prices without needless decimals', () => {
+    expect(formatPrice(14_000, 'CHF')).toBe('CHF 140')
     expect(formatPrice(18_050, 'CHF')).toBe('CHF 180.50')
   })
 
   it('writes the answer deadline in the time zone of the studio', () => {
-    expect(formatDeadline('2026-12-08T07:00:00.000Z', 'Europe/Zurich')).toBe(
+    expect(formatDeadline('2026-12-08T07:00:00.000Z', 'Europe/Zurich', de)).toBe(
       'Dienstag, 8. Dezember, 08:00 Uhr',
     )
-    expect(formatDeadline('2026-07-01T07:00:00.000Z', 'Europe/Zurich')).toBe(
-      'Mittwoch, 1. Juli, 09:00 Uhr',
+    expect(formatDeadline('2026-07-01T07:00:00.000Z', 'Europe/Zurich', en)).toBe(
+      'Wednesday, 1 July, 09:00',
     )
   })
 
@@ -50,11 +55,31 @@ describe('formatting', () => {
       slot('2026-12-09T10:00'),
       slot('2026-12-10T08:00'),
     ])
-    expect(days.map((d) => [d.date, d.label, d.slots.length])).toEqual([
-      ['2026-12-09', 'Mittwoch, 9. Dezember', 3],
-      ['2026-12-10', 'Donnerstag, 10. Dezember', 1],
+    expect(days.map((d) => [d.date, d.slots.length])).toEqual([
+      ['2026-12-09', 3],
+      ['2026-12-10', 1],
     ])
     expect(groupByDay([])).toEqual([])
+  })
+})
+
+describe('languages', () => {
+  it('resolves regional tags and falls back to English', () => {
+    expect(resolveLocale('de')).toBe('de')
+    expect(resolveLocale('de-CH')).toBe('de')
+    expect(resolveLocale('DE_ch')).toBe('de')
+    expect(resolveLocale('en-US')).toBe('en')
+    expect(resolveLocale('fr')).toBe('en')
+    expect(resolveLocale(undefined)).toBe('en')
+    expect(DEFAULT_LOCALE).toBe('en')
+  })
+
+  it('has every text in every language', () => {
+    const shape = (value: unknown): unknown =>
+      typeof value === 'object' && value !== null
+        ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shape(v)]))
+        : typeof value
+    for (const locale of LOCALES) expect(shape(MESSAGES[locale])).toEqual(shape(MESSAGES.en))
   })
 })
 
@@ -106,21 +131,25 @@ describe('createApi', () => {
     phone: '079 000 00 00',
     message: ' ',
     website: '',
+    locale: 'de' as const,
   }
 
   it('asks for the slots of the chosen locations and offer', async () => {
     const slots = await api(200, { slots: [slot('2026-12-09T09:00')] }).getSlots({
       locations: ['zug', 'zuerich'],
       offer: 'einzelstunde',
+      locale: 'de',
     })
     expect(slots).toHaveLength(1)
     expect(calls[0]?.url).toBe(
-      'https://api.example.test/v1/slots?locations=zug%2Czuerich&offer=einzelstunde',
+      'https://api.example.test/v1/slots?locations=zug%2Czuerich&offer=einzelstunde&locale=de',
     )
   })
 
   it('throws if slots or configuration cannot be loaded', async () => {
-    await expect(api(500, {}).getConfig()).rejects.toThrow()
+    await expect(api(500, {}).getConfig('en')).rejects.toThrow()
+    await api(200, {}).getConfig('de')
+    expect(calls[0]?.url).toBe('https://api.example.test/v1/config?locale=de')
   })
 
   it('sends the request with consent and without an empty message', async () => {
@@ -135,6 +164,7 @@ describe('createApi', () => {
       email: 'anna@example.test',
       phone: '079 000 00 00',
       consent: true,
+      locale: 'de',
       website: '',
     })
   })

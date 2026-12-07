@@ -1,3 +1,5 @@
+import type { Locale } from './messages'
+
 /** Types and client for the booking API. Mirrors `apps/api` (`/v1/config`, `/v1/slots`, `/v1/requests`). */
 
 export interface Offer {
@@ -21,6 +23,9 @@ export interface PublicConfig {
   answerWithinHours: number
   /** `false` = a request does not reserve its time until it is confirmed. */
   requestsHoldSlot: boolean
+  /** Links for the consent, as set by the operator; `null` = not set. */
+  privacyUrl: string | null
+  termsUrl: string | null
 }
 
 export interface Slot {
@@ -45,6 +50,8 @@ export interface RequestInput {
   message: string
   /** Honeypot: stays empty for humans. */
   website: string
+  /** Language of the form; the customer's e-mails are written in it. */
+  locale: Locale
 }
 
 export interface Receipt {
@@ -75,8 +82,9 @@ export type FetchLike = (
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>
 
 export interface BookingApi {
-  getConfig(): Promise<PublicConfig>
-  getSlots(query: { locations: string[]; offer: string }): Promise<Slot[]>
+  /** Translated texts (offer names, approximate locations) come in the given language. */
+  getConfig(locale: Locale): Promise<PublicConfig>
+  getSlots(query: { locations: string[]; offer: string; locale: Locale }): Promise<Slot[]>
   submitRequest(input: RequestInput): Promise<SubmitResult>
 }
 
@@ -93,10 +101,10 @@ export function createApi(
   }
 
   return {
-    getConfig: () => getJson<PublicConfig>('/v1/config'),
+    getConfig: (locale) => getJson<PublicConfig>(`/v1/config?locale=${locale}`),
 
-    async getSlots({ locations, offer }) {
-      const query = new URLSearchParams({ locations: locations.join(','), offer })
+    async getSlots({ locations, offer, locale }) {
+      const query = new URLSearchParams({ locations: locations.join(','), offer, locale })
       return (await getJson<{ slots: Slot[] }>(`/v1/slots?${query}`)).slots
     },
 
@@ -116,6 +124,7 @@ export function createApi(
             ...(input.message.trim() === '' ? {} : { message: input.message }),
             // The form cannot be sent without the consent, see `validateContact`.
             consent: true,
+            locale: input.locale,
             website: input.website,
           }),
         })
