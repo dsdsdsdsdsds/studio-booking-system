@@ -99,7 +99,24 @@ describe('getSlots', () => {
     expect(brief(result.slots)).toEqual(['11:00 zug'])
   })
 
-  it('open requests block provisionally, expired ones do not', async () => {
+  it('open requests do not block by default, only confirmed appointments do', async () => {
+    const request = { locationId: 'loc-zug', start: wed(10), end: wed(11) }
+    const open = await getSlots(
+      deps({ commitments: [{ ...request, kind: 'pending', expiresAt: NOW + HOUR }] }),
+      query({ locations: ['zug'] }),
+    )
+    expect(open.slots).toHaveLength(5)
+
+    const confirmed = await getSlots(
+      deps({ commitments: [{ ...request, kind: 'confirmed' }] }),
+      query({ locations: ['zug'] }),
+    )
+    expect(brief(confirmed.slots)).toEqual(['09:00 zug', '11:00 zug'])
+  })
+
+  it('open requests hold their slot until they expire, if the tenant is set up that way', async () => {
+    const config = tenantConfig()
+    config.settings = { ...config.settings, pendingRequestsBlock: true }
     const pending = {
       locationId: 'loc-zug',
       start: wed(10),
@@ -107,13 +124,13 @@ describe('getSlots', () => {
       kind: 'pending' as const,
     }
     const open = await getSlots(
-      deps({ commitments: [{ ...pending, expiresAt: NOW + HOUR }] }),
+      deps({ config, commitments: [{ ...pending, expiresAt: NOW + HOUR }] }),
       query({ locations: ['zug'] }),
     )
     expect(brief(open.slots)).toEqual(['09:00 zug', '11:00 zug'])
 
     const expired = await getSlots(
-      deps({ commitments: [{ ...pending, expiresAt: NOW - 1 }] }),
+      deps({ config, commitments: [{ ...pending, expiresAt: NOW - 1 }] }),
       query({ locations: ['zug'] }),
     )
     expect(expired.slots).toHaveLength(5)

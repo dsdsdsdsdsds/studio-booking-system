@@ -1,0 +1,1 @@
+ALTER TABLE "settings" ADD COLUMN "pending_requests_block" boolean DEFAULT false NOT NULL;

@@ -18,8 +18,8 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
    freigebenden Kalender). Noch offen: Blockierungen nur für einen Standort; Umschalten über eine
    Oberfläche (heute nur in der DB).
 3. **Status «Alternative vorgeschlagen»:** Blockieren die 1–3 vorgeschlagenen Slots provisorisch,
-   bis der Kunde antwortet (24 h)? Dafür fehlt noch eine Tabelle für Vorschläge. Aktuell blockieren
-   nur `requested` (bis `expires_at`) und `confirmed`.
+   bis der Kunde antwortet (24 h)? Dafür fehlt noch eine Tabelle für Vorschläge. Seit dem Entscheid
+   zu Frage 19 blockiert nur `confirmed`; sinngemäss würden Vorschläge dann auch nicht blockieren.
 4. **Bestätigte Termine ausserhalb des Formulars** (geplante Stunden, Serien): Werden sie als
    Anfrage mit Status `confirmed` in der DB erfasst, oder genügt der Eintrag im Google Calendar
    («Blockiert»)? Im zweiten Fall kennt das System den Standort nicht und kann keinen
@@ -38,6 +38,8 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
    Kickstart abgleichen.
 9. **Parallelität** (Abschnitt 12): Der Schutz gegen zwei gleichzeitige Anfragen für denselben Slot
    (z. B. Exclusion Constraint oder serialisierte Transaktion) kommt mit «Anfrage absenden».
+   Seit Frage 19 verschoben auf das **Bestätigen**: Beim Bestätigen muss geprüft werden, dass der
+   Slot (inkl. Reisezeit-Puffer) noch frei ist, und zwei Bestätigungen dürfen sich nicht kreuzen.
 10. **Mandanten-Isolation in der DB:** Fremdschlüssel prüfen `tenant_id` noch nicht mit
     (zusammengesetzte Schlüssel oder Row Level Security). Für einen Mandanten unkritisch, vor dem
     SaaS-Ausbau zu entscheiden.
@@ -78,6 +80,21 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     im «Blockiert»-Kalender trotzdem (der Antwortstatus wird nicht ausgewertet). Relevant, falls
     dort Einladungen landen.
 
+### Rückmeldungen der Betreiberin (2026-12-07)
+
+19. **Offene Anfragen blockieren nicht** – entschieden, **weicht vom Pflichtenheft ab** (Abschnitt 5
+    «− offene Anfragen», Abschnitt 6 Schritt 2 «sofort als vorläufig … blockiert»). Grund: Ohne
+    Standort-Zuordnung würde jede Anfrage auch den anderen Standort samt Reisezeit sperren. Neu
+    sperrt erst die Bestätigung. Folgen: Mehrere Kunden können dieselbe Zeit anfragen, die
+    Betreiberin bestätigt eine und lehnt die anderen ab oder schlägt Alternativen vor; der
+    Kundentext darf keinen reservierten Slot versprechen. Umgesetzt als Einstellung
+    `settings.pending_requests_block` (Standard `false`). **Das Claude Doc des Pflichtenhefts ist
+    noch nicht angepasst.**
+20. **Arbeitszeiten in einer Oberfläche:** Im Modus «immer verfügbar, ausser wenn blockiert» gelten
+    die Öffnungszeiten der Studios. Eigene Arbeitszeiten (z. B. je Wochentag) sollen später in
+    einer Oberfläche gepflegt werden können statt über einen Kalender. Kein Teil des Lean Starts,
+    noch nicht gebaut.
+
 ## Annahmen in der Kalender-Anbindung
 
 Für iCal-Feeds und Google Calendar gleich umgesetzt (`apps/api/src/calendar/events.ts`) und mit
@@ -113,19 +130,20 @@ Tests belegt. Grundsatz: Jeder Zweifelsfall führt zu weniger Slots.
 ## Annahmen in der Verfügbarkeitslogik
 
 - **Modus «immer verfügbar, ausser wenn blockiert»** (`unless_blocked`): Anfragbar ist jede Zeit,
-  in der ein Raum frei ist (also innerhalb der Öffnungszeiten), abzüglich Blockierungen, offener
-  Anfragen und bestätigter Termine. «Verfügbar»-Kalender werden in diesem Modus nicht gelesen. Ein
+  in der ein Raum frei ist (also innerhalb der Öffnungszeiten), abzüglich Blockierungen und
+  bestätigter Termine. «Verfügbar»-Kalender werden in diesem Modus nicht gelesen. Ein
   veralteter «Blockiert»-Kalender führt weiterhin zu gar keinen Slots.
 - **Ohne Standort-Zuordnung gilt «wer zuerst anfragt»:** Dieselbe Zeit ist an allen Standorten
-  anfragbar; die erste Anfrage sperrt die Zeit am anderen Standort samt Reisezeit-Puffer.
+  anfragbar; die erste **bestätigte** Anfrage sperrt die Zeit am anderen Standort samt
+  Reisezeit-Puffer (siehe Frage 19).
 - **Zu beobachten:** Einträge in «Blockiert»-Kalendern haben keinen Ort und damit keinen
   Reisezeit-Puffer (vgl. Frage 4); die Reisezeit muss vorerst mitblockiert werden.
 
 - **Vorlauf und Horizont** beziehen sich auf den Slot-Start und sind exakte Zeitspannen: frühester
   Start = jetzt + 24 h, spätester Start = jetzt + 42 Tage (jeweils inklusive), nicht «ab morgen
   00:00».
-- **Reisezeit-Puffer** gilt vor und nach jedem Termin an einem anderen Standort, auch für offene
-  Anfragen. Am gleichen Standort dürfen Termine direkt aneinander anschliessen.
+- **Reisezeit-Puffer** gilt vor und nach jedem bestätigten Termin an einem anderen Standort (für
+  offene Anfragen nur, wenn sie laut Einstellung blockieren, siehe Frage 19). Am gleichen Standort dürfen Termine direkt aneinander anschliessen.
 - **Ein Slot braucht einen einzigen Raum für die ganze Dauer.** Zwei Räume, die je nur die Hälfte
   frei sind, ergeben keinen Slot. Gewählt wird der freie Raum mit der höchsten Priorität (Studio,
   dann Raum; kleinere Zahl gewinnt).

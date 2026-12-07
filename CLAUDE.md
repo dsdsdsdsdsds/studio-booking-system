@@ -10,7 +10,11 @@ dort nachführen statt raten.
 - Lean Start: Kunde fragt an, Betreiberin bestätigt manuell und bucht das Studio selbst (PTminder
   in Zug, Kenko in Zürich). Das System **liest** Studio-Kalender nur und schreibt nie hinein.
 - Anfragbar an Standort X = (eigene Verfügbarkeit an X − Blockierungen) ∩ (mindestens ein Raum
-  eines Studios an X frei) − offene Anfragen − bestätigte Termine.
+  eines Studios an X frei) − bestätigte Termine.
+- Offene Anfragen blockieren **nicht** (Entscheid 2026-12-07, weicht vom Pflichtenheft Abschnitt
+  5/6 ab): Erst die Bestätigung sperrt den Slot, mehrere Anfragen für dieselbe Zeit sind möglich.
+  Je Mandant umschaltbar mit `settings.pending_requests_block` (dann hält eine Anfrage bis
+  `expires_at`).
 - Eigene Verfügbarkeit: je Mandant wählbar (`settings.availability_mode`). `calendars` (Standard)
   = nur die Fenster der «Verfügbar»-Kalender; `unless_blocked` = immer, ausser wenn blockiert
   (die «Verfügbar»-Kalender werden dann nicht gelesen). Ein «Verfügbar»-Kalender ohne
@@ -90,7 +94,8 @@ Semantik `busy` / `free`), `requests` (inkl. Zahlungsfelder), `request_events`
 
 Statusmodell der Anfrage (Code ↔ Pflichtenheft): `requested` angefragt, `confirmed` bestätigt,
 `declined` abgelehnt, `alternative_proposed` Alternative vorgeschlagen, `expired` abgelaufen
-(24 h), `cancelled` storniert. `requested` (bis `expires_at`) und `confirmed` blockieren den Slot.
+(24 h), `cancelled` storniert. `confirmed` blockiert den Slot; `requested` nur mit `settings.pending_requests_block`
+(dann bis `expires_at`).
 
 ## Befehle
 
@@ -137,8 +142,10 @@ Kalender.
 - Nach Rückmeldung der Betreiberin (gleicher Tag): Verfügbarkeitsmodus `unless_blocked` im Core
   (mit Tests inkl. Zeitumstellung), Spalte `settings.availability_mode` (Migration
   `0001_closed_frank_castle.sql`), «Verfügbar»-Kalender ohne Standort gelten für alle Standorte.
+  Offene Anfragen blockieren nicht mehr (`settings.pending_requests_block`, Standard `false`,
+  Migration `0002_little_strong_guy.sql`).
   Umschalten vorerst nur direkt in der DB. Gegen lokales Postgres geprüft.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 66 Tests, api 105).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 67 Tests, api 106).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

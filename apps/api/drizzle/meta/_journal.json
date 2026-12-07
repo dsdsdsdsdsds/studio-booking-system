@@ -15,6 +15,13 @@
       "when": 1796631580822,
       "tag": "0001_closed_frank_castle",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796632012963,
+      "tag": "0002_little_strong_guy",
+      "breakpoints": true
     }
   ]
 }

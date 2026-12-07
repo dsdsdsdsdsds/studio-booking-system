@@ -79,6 +79,11 @@ export type AvailabilityMode = 'calendars' | 'unless_blocked'
 
 export interface AvailabilitySettings {
   availabilityMode: AvailabilityMode
+  /**
+   * `true` = an open request holds its slot until it expires;
+   * `false` = only confirmed appointments block, several requests for the same time are possible.
+   */
+  pendingRequestsBlock: boolean
   /** Earliest slot start = now + lead. */
   minLeadMinutes: number
   /** Latest slot start = now + horizon. */

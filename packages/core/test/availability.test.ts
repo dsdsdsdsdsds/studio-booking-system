@@ -6,6 +6,8 @@ import { NOW, daily, feed, input, iv, location, room, starts, zh } from './helpe
 // Wednesday, 9 December 2026 – two days after NOW.
 const wed = (hour: number, minute = 0) => zh(2026, 12, 9, hour, minute)
 const availableWed = (from: number, to: number) => [feed([iv(wed(from), wed(to))])]
+/** Open requests hold their slot until they expire (optional rule). */
+const holding = { ...DEFAULT_SETTINGS, pendingRequestsBlock: true }
 
 describe('computeSlots – basics', () => {
   it('offers slots where the trainer is available and the room is free', () => {
@@ -344,9 +346,29 @@ describe('computeSlots – blockings, open requests and confirmed appointments',
       kind: 'pending',
       expiresAt: NOW + HOUR,
     }
-    const slots = computeSlots(input({ locations: [zug()], commitments: [pending] }))
+    const slots = computeSlots(
+      input({ settings: holding, locations: [zug()], commitments: [pending] }),
+    )
     // No set-up buffer: appointments may follow each other directly.
     expect(starts(slots)).toEqual(['09:00', '11:00'])
+  })
+
+  it('by default an open request does not block: only the confirmation does', () => {
+    expect(DEFAULT_SETTINGS.pendingRequestsBlock).toBe(false)
+    const pending: Commitment = {
+      locationId: 'zug',
+      start: wed(10),
+      end: wed(11),
+      kind: 'pending',
+      expiresAt: NOW + HOUR,
+    }
+    const open = computeSlots(input({ locations: [zug()], commitments: [pending] }))
+    expect(starts(open)).toEqual(['09:00', '09:30', '10:00', '10:30', '11:00'])
+
+    const confirmed = computeSlots(
+      input({ locations: [zug()], commitments: [{ ...pending, kind: 'confirmed' }] }),
+    )
+    expect(starts(confirmed)).toEqual(['09:00', '11:00'])
   })
 
   it('an expired request no longer blocks', () => {
@@ -357,7 +379,9 @@ describe('computeSlots – blockings, open requests and confirmed appointments',
       kind: 'pending',
       expiresAt: NOW,
     }
-    const slots = computeSlots(input({ locations: [zug()], commitments: [expired] }))
+    const slots = computeSlots(
+      input({ settings: holding, locations: [zug()], commitments: [expired] }),
+    )
     expect(starts(slots)).toEqual(['09:00', '09:30', '10:00', '10:30', '11:00'])
   })
 
@@ -397,10 +421,16 @@ describe('computeSlots – travel time between locations', () => {
     ])
   })
 
-  it('applies to open requests as well', () => {
+  it('applies to open requests as well, if they are set to hold their slot', () => {
     const pending: Commitment = { ...inZuerich, kind: 'pending', expiresAt: NOW + HOUR }
-    const slots = computeSlots(input({ locations: [zug()], commitments: [pending] }))
+    const slots = computeSlots(
+      input({ settings: holding, locations: [zug()], commitments: [pending] }),
+    )
     expect(starts(slots)).toEqual(['08:00', '14:00', '14:30', '15:00'])
+
+    // Default: an open request elsewhere needs no travel buffer either.
+    const free = computeSlots(input({ locations: [zug()], commitments: [pending] }))
+    expect(free.length).toBeGreaterThan(slots.length)
   })
 
   it('uses the configured buffer', () => {

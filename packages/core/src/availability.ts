@@ -73,7 +73,9 @@ export function trainerFreeIntervals(
         )
   const blocked = union(...input.blocked.map((feed) => feed.events))
 
-  const commitments = activeCommitments(input.commitments, now)
+  const commitments = activeCommitments(input.commitments, now).filter(
+    (c) => c.kind === 'confirmed' || settings.pendingRequestsBlock,
+  )
   const here = commitments.filter((c) => c.locationId === location.id)
   const elsewhere = commitments.filter((c) => c.locationId !== location.id)
   const occupied = union(here, expand(elsewhere, settings.travelBufferMinutes * MINUTE))

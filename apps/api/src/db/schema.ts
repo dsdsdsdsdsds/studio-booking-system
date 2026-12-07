@@ -79,6 +79,8 @@ export const settings = pgTable('settings', {
   slotGridMinutes: integer('slot_grid_minutes').notNull().default(30),
   travelBufferMinutes: integer('travel_buffer_minutes').notNull().default(120),
   feedMaxAgeMinutes: integer('feed_max_age_minutes').notNull().default(60),
+  /** Whether an open request holds its slot until it expires; otherwise only confirmations block. */
+  pendingRequestsBlock: boolean('pending_requests_block').notNull().default(false),
   requestExpiryHours: integer('request_expiry_hours').notNull().default(24),
   updatedAt: updatedAt(),
 })

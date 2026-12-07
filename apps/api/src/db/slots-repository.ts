@@ -56,6 +56,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
       timezone: rules.timezone,
       settings: {
         availabilityMode: rules.availabilityMode,
+        pendingRequestsBlock: rules.pendingRequestsBlock,
         minLeadMinutes: rules.minLeadMinutes,
         horizonDays: rules.horizonDays,
         slotGridMinutes: rules.slotGridMinutes,
