@@ -97,10 +97,9 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 
 ### Anfrage absenden (neu, 2026-12-07)
 
-21. **Noch keine E-Mails, kein Zugang zum Bestätigen:** `POST /v1/requests` speichert die Anfrage,
-    aber weder Kunde noch Betreiberin werden benachrichtigt, und Bestätigen/Ablehnen gibt es nur
-    als Funktion im Code. Beides kommt mit den E-Mails und signierten Links. Bis dahin nicht
-    produktiv schalten.
+21. **E-Mails und Bestätigen per Link:** umgesetzt (2026-12-07), aber noch nie über einen
+    echten Mail-Anbieter verschickt. Es fehlen SMTP-Zugang, Absender- und eigene Adresse (README,
+    «E-Mails einrichten»).
 22. **Rate-Limit hinter einem Proxy:** Gezählt wird je Client-Adresse (5 Versuche pro 10 min).
     Läuft die API hinter einem Reverse Proxy, muss `CLIENT_IP_HEADER` gesetzt sein, sonst teilen
     sich alle Besucher ein Limit. Beim Deployment festlegen. Das Limit liegt im Arbeitsspeicher
@@ -111,13 +110,48 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       E-Mail, Telefon und Nachricht gelöscht; Name, Datum, Standort, Angebot, Betrag,
       Anfragenummer und Zahlungsstatus bleiben.
     - **Solange ein Termin nicht als bezahlt markiert ist**, bleiben die Kontaktdaten erhalten.
-      Achtung: «Als bezahlt markieren» gibt es erst als Funktion im Code, noch nicht per Klick –
-      bis dahin werden Kontaktdaten bestätigter Termine also nie gelöscht.
+      «Als bezahlt markieren» ist ein Knopf auf der Link-Seite der Betreiberin. Wird er nie
+      gedrückt, bleiben die Kontaktdaten dieses Termins dauerhaft erhalten.
     - **Abgelehnte, abgelaufene und stornierte Anfragen:** 60 Tage nach dem letzten Statuswechsel
       werden Name, E-Mail, Telefon, Nachricht und Notizen im Statusprotokoll gelöscht. Die
       Anfrage bleibt ohne Personenbezug für die Statistik.
     - Noch offen: Auskunfts- und Löschbegehren einzelner Kunden vor Ablauf der Frist (heute nur
       von Hand in der DB); stornierte Termine mit noch geschuldetem Betrag (kommt mit dem Storno).
+
+24. **Texte und Anrede der E-Mails:** Geschrieben in Sie-Form und Ich-Perspektive der
+    Betreiberin; unterschrieben mit dem Namen des Mandanten. Bitte durchlesen und Anrede (Sie/Du)
+    bestätigen. Die Texte stehen im Code (`apps/api/src/mail/templates.ts`), nicht in pflegbaren
+    Vorlagen, wie es das Pflichtenheft (Abschnitt 10) vorsieht – kommt mit einer Oberfläche.
+25. **Lücken gegenüber dem Pflichtenheft bei den E-Mails:**
+    - Zusage ohne Storno-Link und ohne Zahlungsinformationen: Der Text sagt «Für eine Absage
+      antworten Sie bitte auf diese E-Mail» und «Die Zahlungsinformationen erhalten Sie separat»
+      – das muss die Betreiberin vorerst von Hand einlösen. Die genannte Stornoregel (kostenlos
+      bis 24 h vorher) stammt aus Abschnitt 11.3.
+    - «Kalendereinladung» ist ein angehängter Kalendereintrag (.ics), keine Einladung mit Zusage.
+    - «Alternative vorschlagen» (A2/A3), Erinnerung 4 h vor Ablauf (A6) und die Erinnerung an den
+      Kunden fehlen.
+26. **Link der Betreiberin:** Wer den Link aus der Benachrichtigung hat, kann die Anfrage
+    bestätigen, ablehnen und als bezahlt markieren – ohne Login (so im Pflichtenheft, Abschnitt
+    8). Er gilt bis 90 Tage nach dem Termin. Genügt das, oder soll die Seite zusätzlich geschützt
+    werden (z. B. Passwort)?
+27. **Fehlgeschlagener Versand:** Eine E-Mail wird über rund 1.3 Tage sieben Mal versucht, danach
+    aufgegeben. Das steht nur im Log und in `mail_outbox`; die Betreiberin wird nicht aktiv
+    benachrichtigt (wie bei Sync-Fehlern, Abschnitt 12 «Betrieb»). Ist ihre eigene
+    Benachrichtigung betroffen, erfährt sie von der Anfrage nichts.
+
+## Annahmen bei den E-Mails
+
+- **Wer was erhält:** Kunde: Eingangsbestätigung, Zusage, Absage, «verfallen». Betreiberin:
+  Benachrichtigung bei neuer Anfrage. Antworten gehen jeweils an die andere Seite (Reply-To).
+- **Vor der Zusage** nennt keine E-Mail an den Kunden Studio oder Adresse, nur Standort und Lage
+  (K8). Die Zusage nennt Studio und Adresse; fehlt die Adresse, steht «teile ich separat mit».
+- **Die Nachricht beim Ablehnen geht an den Kunden** (steht in der Absage) und ins Protokoll.
+- **Eingangsbestätigung:** sagt ausdrücklich, dass die Zeit bis zur Bestätigung nicht reserviert
+  ist (bzw. «vorgemerkt», falls Anfragen laut Einstellung blockieren).
+- **Öffnen eines Links ändert nichts.** Erst der Knopf auf der Seite bestätigt oder lehnt ab –
+  sonst könnten Virenscanner und Vorschauen von E-Mail-Programmen Anfragen bestätigen.
+- **Reine Text-E-Mails**, Versand über SMTP. Bei doppeltem Absenden gibt es keine zweite E-Mail.
+- **Nach dem Löschen der Kontaktdaten** (Frage 23) wird an diese Person nichts mehr verschickt.
 
 ## Annahmen beim Absenden und Bestätigen
 

@@ -104,6 +104,30 @@ höchstens 1 Stunde; danach zählt der Raum als belegt bzw. die Verfügbarkeit a
 Welche Termine wie zählen (ganztägig, «frei», vorläufig, abgesagt), steht unter den Annahmen in
 [docs/offene-fragen.md](docs/offene-fragen.md).
 
+## E-Mails einrichten
+
+Jeder Statuswechsel löst eine E-Mail aus: Eingangsbestätigung an den Kunden und Benachrichtigung
+an die Betreiberin, später Zusage (mit Studio-Adresse und Kalendereintrag), Absage oder «verfallen».
+Die Benachrichtigung enthält Links zum Bestätigen und Ablehnen; sie führen auf eine Seite dieser
+API, auf der die Betreiberin ohne Login per Knopf entscheidet und später «bezahlt» markiert.
+
+Für den echten Versand braucht es von der Betreiberin:
+
+1. **SMTP-Zugang** eines E-Mail-Anbieters (Server, Port, Benutzer, Passwort) – praktisch jeder
+   Anbieter stellt das bereit. Auf sicherem Weg übergeben, nie ins Repository.
+2. **Absenderadresse** für alle E-Mails (z. B. `termine@…`); sie muss beim Anbieter als Absender
+   erlaubt sein (SPF/DKIM der Domain), sonst landen die E-Mails im Spam.
+3. **Eigene Adresse**, an die neue Anfragen gemeldet werden. Antworten der Kunden gehen dorthin.
+4. Optional die **Adresse der Seite mit dem Formular** (für «neue Anfrage stellen» in Absagen).
+
+Einrichten in `apps/api/.env`: `MAIL_TRANSPORT=smtp`, `SMTP_URL`, `MAIL_FROM`, `OPERATOR_EMAIL`,
+`PUBLIC_API_URL` (öffentliche Adresse dieser API, für die Links) und `LINK_SIGNING_SECRET`
+(`openssl rand -hex 32`). Fehlt einer dieser Werte, startet die API nicht. Ohne
+`MAIL_TRANSPORT=smtp` werden E-Mails nur in die Konsole geschrieben – nur für die Entwicklung.
+
+Die Texte stehen in `apps/api/src/mail/templates.ts`. Wer den Link aus der Benachrichtigung hat,
+kann die Anfrage bearbeiten: diese E-Mail also nicht weiterleiten.
+
 ## Prüfen
 
 ```sh
@@ -119,8 +143,9 @@ nur lesend), Zwischenspeicher mit Rückfall auf den letzten guten Stand, `CALEND
 Getestet ist sie mit Beispiel-Feeds und einem gefälschten HTTP-Client sowie von Hand gegen einen
 lokalen Feed-Server; **der Test gegen echte Kalender steht aus** (siehe «Kalender anbinden»).
 `pnpm lint`, `pnpm typecheck`, `pnpm test` und `pnpm format:check` sind grün.
-Anfragen können abgesendet und gespeichert werden; bestätigen und ablehnen geht erst per Code,
-und **es werden noch keine E-Mails verschickt** – also noch nicht produktiv schalten.
-Noch nicht umgesetzt: E-Mails mit signierten Links, Formular im Widget, Kalenderquellen erfassen,
-QR-Rechnung, Deployment.
+Anfragen können abgesendet, per Link bestätigt oder abgelehnt und als bezahlt markiert werden; die
+E-Mails dazu sind gebaut, aber **noch nie über einen echten Mail-Anbieter verschickt** worden.
+Personendaten werden nach 60 Tagen reduziert bzw. anonymisiert.
+Noch nicht umgesetzt: Formular im Widget, Alternative vorschlagen, Storno, QR-Rechnung,
+Kalenderquellen erfassen, Deployment.
 Details im Abschnitt «Stand» in [CLAUDE.md](CLAUDE.md).

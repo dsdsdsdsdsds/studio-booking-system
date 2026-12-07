@@ -68,9 +68,20 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     Schreibzugriff, je Mandant serialisiert (Postgres: `pg_advisory_xact_lock`).
     Bestätigen prüft nur eigene bestätigte Termine inkl. Reisezeit, **nicht** erneut die Kalender
     (die Betreiberin hat den Raum dann schon selbst gebucht).
+  - `src/mail/` – E-Mails (Pflichtenheft Abschnitt 10), nur Text. `templates.ts`: alle Texte an
+    einer Stelle (Sie-Form, Schweizer Schreibweise). `delivery.ts`: `deliverMail` arbeitet die
+    Tabelle `mail_outbox` ab – eine Zeile entsteht in derselben Transaktion wie der Statuswechsel,
+    der Text wird erst beim Versand aus den aktuellen Daten erzeugt (Outbox ohne Personendaten),
+    Wiederholung mit wachsenden Pausen, Zustellung «mindestens einmal». `createMailPump` verhindert
+    parallele Läufe. `mailer.ts`: `Mailer`-Interface, In-Memory (Tests), `LogMailer` (Entwicklung);
+    `smtp.ts`: nodemailer. `ics.ts`: Kalendereintrag der Zusage (über ical.js).
+  - `src/links/tokens.ts` – HMAC-signierter Link je Anfrage für die Betreiberin
+    (`v1.<Anfrage>.<Ablauf>.<Signatur>`, gültig bis 90 Tage nach dem Termin).
   - `src/routes/` – dünne HTTP-Schicht. `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`,
-    `POST /v1/requests` (Zod, Honeypot-Feld `website`, Rate-Limit je Client, Body max. 16 KB).
-    Bestätigen/Ablehnen haben noch **keinen** HTTP-Zugang (kommt mit den signierten Links).
+    `POST /v1/requests` (Zod, Honeypot-Feld `website`, Rate-Limit je Client, Body max. 16 KB),
+    `GET|POST /a/:token` (`actions.ts`): Seite der Betreiberin zum Bestätigen, Ablehnen und
+    «bezahlt» Markieren. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
+    (POST, danach Redirect). Seite mit `no-store`, `no-referrer`, strikter CSP, ohne CORS.
   - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`,
     `DrizzleRequestsRepository`, `commitments.ts` (gemeinsame Abfrage der Termine),
     `DrizzleCalendarSyncRepository` (Sync-Status je Kalenderquelle).
@@ -94,7 +105,9 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
 - Umgebungsvariablen: `CALENDAR_PROVIDER` (`live` | `fixture` | sonst sicher),
   `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`,
   `CALENDAR_CACHE_TTL_SECONDS`, `CALENDAR_FETCH_TIMEOUT_MS`, für das Rate-Limit hinter einem
-  Proxy `CLIENT_IP_HEADER` (siehe `apps/api/.env.example`).
+  Proxy `CLIENT_IP_HEADER`; E-Mail: `MAIL_TRANSPORT` (`smtp` | sonst nur Log), `SMTP_URL`,
+  `MAIL_FROM`, `OPERATOR_EMAIL`, `PUBLIC_API_URL`, `LINK_SIGNING_SECRET`, `BOOKING_PAGE_URL` – mit
+  `smtp` startet die API ohne die ersten fünf nicht (siehe `apps/api/.env.example`).
 
 ## Datenmodell
 
@@ -103,7 +116,7 @@ Mandant, `TENANT_SLUG`). Tabellen: `tenants`, `settings` (Verfügbarkeitsregeln,
 Mandant), `locations`, `studios` (Öffnungszeiten als JSON), `rooms`, `offers`,
 `calendar_sources` (Rolle `room` / `own_availability` / `own_blocked`, Typ `google` / `ical`,
 Semantik `busy` / `free`), `requests` (inkl. Zahlungsfelder), `request_events`
-(Statusprotokoll).
+(Statusprotokoll), `mail_outbox` (zu versendende E-Mails, ohne Personendaten).
 
 Statusmodell der Anfrage (Code ↔ Pflichtenheft): `requested` angefragt, `confirmed` bestätigt,
 `declined` abgelehnt, `alternative_proposed` Alternative vorgeschlagen, `expired` abgelaufen
@@ -170,11 +183,16 @@ Kalender.
   Nachricht (Name bleibt als Chronik; Kontaktdaten bleiben, solange `payment_status = open`),
   bei abgelehnten/abgelaufenen/stornierten Anfragen alle Personendaten. `requests.customer_*`
   sind dafür nullable, `personal_data_removed_at` markiert Erledigtes (Migration
-  `0004_vengeful_omega_flight.sql`). `markRequestPaid` existiert nur als Service-Funktion.
-- **Es werden noch keine E-Mails verschickt:** Eine Anfrage wird gespeichert, aber niemand wird
-  benachrichtigt, und bestätigen lässt sie sich nur per Code. Nicht produktiv schalten, bevor die
-  E-Mails mit signierten Links stehen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 166).
+  `0004_vengeful_omega_flight.sql`). «Bezahlt» markiert die Betreiberin auf ihrer Link-Seite.
+- E-Mails und signierte Links (Details oben): Eingangsbestätigung, Benachrichtigung an die
+  Betreiberin, Zusage (mit Adresse und .ics), Absage, «verfallen». Tabelle `mail_outbox`
+  (Migration `0005_cloudy_shocker.sql`). Geprüft von Hand: echter SMTP-Versand an einen lokalen
+  Test-Server, Link aus der E-Mail, Bestätigen, «bezahlt». **Nie gegen einen echten Mail-Anbieter
+  getestet.** Ohne `MAIL_TRANSPORT=smtp` werden E-Mails nur ins Log geschrieben (mit Personendaten
+  – nur für die Entwicklung).
+- Noch nicht gebaut: Alternative vorschlagen (A2/A3), Storno, Zahlungsinformationen/QR-Rechnung in
+  der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Formular im Widget.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 210).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -187,6 +205,6 @@ Kalender.
 - Schemaänderungen: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
-README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), E-Mails mit signierten Links
-(Benachrichtigung, Bestätigen/Ablehnen, Kundentexte), Widget ans Formular anbinden, QR-Rechnung,
-Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–23).
+README «Kalender anbinden»), Kalenderquellen erfassen (inkl. Oberfläche für Modus und Optionen), Test mit echtem
+Mail-Anbieter, Widget ans Formular anbinden, Alternative vorschlagen, Storno, QR-Rechnung,
+Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–27).
