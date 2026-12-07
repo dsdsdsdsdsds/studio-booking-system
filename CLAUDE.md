@@ -63,7 +63,8 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
       gefälschten HTTP-Client, nie gegen das Netz.
   - `src/requests/` – Anfragen. `service.ts`: `submitRequest` (Slot wird aus aktuellen Daten neu
     berechnet; nur ein jetzt angebotener Slot ist anfragbar), `confirmRequest`, `declineRequest`,
-    `expireRequests`, `proposeAlternatives` / `acceptAlternative` (1–3 jetzt anfragbare Zeiten;
+    `expireRequests`, `remindOfExpiringRequests` (A6: Erinnerung an die Betreiberin
+    `settings.expiry_reminder_hours` vor Ablauf, einmal je Frist), `proposeAlternatives` / `acceptAlternative` (1–3 jetzt anfragbare Zeiten;
     Annahme macht die Anfrage für die neue Zeit wieder `requested`, bestätigt also nicht),
     solange Vorschläge offen sind, kann die Betreiberin sie ersetzen (`proposeAlternatives`) oder
     zurückziehen (`declineRequest`),
@@ -265,9 +266,11 @@ Kalender.
   QR-IBAN, Beispielkonten aus der SIX-Dokumentation), Empfänger aus lokalem Postgres geladen,
   PDF-Anhang über SMTP verschickt. **Nie mit einer Banking-App gescannt.** Die Seite der
   Betreiberin zeigt die Zahlungsreferenz.
-- Noch nicht gebaut: TWINT-/Payrexx-Link, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
+- Erinnerung vor Ablauf (A6) gebaut (Migration `0012_brainy_mimic.sql`), Abfrage gegen lokales
+  Postgres geprüft; läuft mit der Ablauf-Prüfung alle 5 min.
+- Noch nicht gebaut: TWINT-/Payrexx-Link, Meldung bei Sync- oder Versandfehlern, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 308, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 314, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

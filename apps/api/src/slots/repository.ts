@@ -79,6 +79,8 @@ export interface TenantConfig {
   retentionDays: number
   /** A customer may cancel free of charge until this many hours before the appointment. */
   freeCancellationHours: number
+  /** The operator is reminded this many hours before an open request expires; 0 = never. */
+  expiryReminderHours: number
   /** Language of the operator's notifications and pages. */
   operatorLocale: Locale
   /** Links shown in the form next to the consent (K6). */

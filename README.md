@@ -170,6 +170,9 @@ Einrichten in `apps/api/.env`: `MAIL_TRANSPORT=smtp`, `SMTP_URL`, `MAIL_FROM`, `
 (`openssl rand -hex 32`). Fehlt einer dieser Werte, startet die API nicht. Ohne
 `MAIL_TRANSPORT=smtp` werden E-Mails nur in die Konsole geschrieben – nur für die Entwicklung.
 
+Bleibt eine Anfrage unbeantwortet, erhält die Betreiberin 4 Stunden vor Ablauf eine Erinnerung
+(`settings.expiry_reminder_hours`, 0 = aus).
+
 Auch der Kunde erhält einen Link (in Eingangsbestätigung, Vorschlag und Zusage): Darüber nimmt er
 einen Vorschlag an, zieht die Anfrage zurück oder sagt den Termin ab – kostenlos bis 24 Stunden
 vorher (`settings.free_cancellation_hours`), danach bleibt der Betrag geschuldet.

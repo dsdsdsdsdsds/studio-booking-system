@@ -285,6 +285,23 @@ export async function expireRequests(
   return deps.requests.expireOpenRequests(config.tenantId, deps.now(), ['request_expired_customer'])
 }
 
+/**
+ * Reminds the operator of open requests that expire soon (Pflichtenheft A6), once per deadline.
+ * Nothing happens if reminders are switched off or the lead is not shorter than the deadline.
+ */
+export async function remindOfExpiringRequests(
+  deps: RequestsServiceDeps,
+  tenantSlug: string,
+): Promise<RequestRecord[]> {
+  const config = await loadConfig(deps, tenantSlug)
+  const lead = config.expiryReminderHours
+  if (lead <= 0 || lead >= config.requestExpiryHours) return []
+  const now = deps.now()
+  return deps.requests.remindExpiring(config.tenantId, now, now + lead * HOUR, [
+    'request_expiring_operator',
+  ])
+}
+
 /** Marks a confirmed appointment as paid; afterwards its contact data falls under the retention. */
 export async function markRequestPaid(
   deps: RequestsServiceDeps,

@@ -16,6 +16,7 @@ export type MailKind =
   | 'request_cancelled_customer'
   | 'request_cancelled_operator'
   | 'invoice_customer'
+  | 'request_expiring_operator'
 
 export type PaymentStatus = 'not_applicable' | 'open' | 'paid'
 
@@ -161,6 +162,16 @@ export interface RequestsRepository {
    * operator, and proposals waiting for the customer); returns them.
    */
   expireOpenRequests(tenantId: string, now: EpochMs, notify?: MailKind[]): Promise<RequestRecord[]>
+  /**
+   * Open requests waiting for the operator whose deadline lies between `now` and `before` and
+   * that have not been reminded of yet; marks them, so that each deadline is reminded of once.
+   */
+  remindExpiring(
+    tenantId: string,
+    now: EpochMs,
+    before: EpochMs,
+    notify?: MailKind[],
+  ): Promise<RequestRecord[]>
   /** The most recent status change: where it came from and its note (e.g. a message). */
   lastStatusChange(
     tenantId: string,

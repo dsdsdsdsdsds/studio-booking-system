@@ -14,7 +14,7 @@ import { createMailPump } from './mail/delivery'
 import { LogMailer } from './mail/mailer'
 import { SmtpMailer } from './mail/smtp'
 import { generateReference } from './requests/reference'
-import { applyRetention, expireRequests } from './requests/service'
+import { applyRetention, expireRequests, remindOfExpiringRequests } from './requests/service'
 
 const env = loadEnv()
 const { db } = createDb(env.DATABASE_URL)
@@ -112,6 +112,13 @@ setInterval(() => {
       }
     },
     () => console.error('Could not expire unanswered requests.'),
+  )
+  // The operator is reminded of requests that expire soon (A6).
+  remindOfExpiringRequests(services, env.TENANT_SLUG).then(
+    (reminded) => {
+      if (reminded.length > 0) mailPump.kick()
+    },
+    () => console.error('Could not remind of expiring requests.'),
   )
   // Personal data that is no longer needed is removed (counts only, never the data, are logged).
   applyRetention(services, env.TENANT_SLUG).then(

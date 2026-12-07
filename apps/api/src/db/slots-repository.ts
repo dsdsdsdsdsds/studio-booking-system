@@ -65,6 +65,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
       requestExpiryHours: rules.requestExpiryHours,
       retentionDays: rules.retentionDays,
       freeCancellationHours: rules.freeCancellationHours,
+      expiryReminderHours: rules.expiryReminderHours,
       operatorLocale: rules.operatorLocale,
       privacyUrl: rules.privacyUrl,
       termsUrl: rules.termsUrl,

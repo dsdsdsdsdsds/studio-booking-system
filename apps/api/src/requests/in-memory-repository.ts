@@ -29,6 +29,8 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
   readonly requests: RequestRecord[] = []
   readonly events: RequestEventRecord[] = []
   readonly outbox: OutboxRecord[] = []
+  /** Requests whose current deadline the operator has been reminded of. */
+  private readonly reminded = new Set<string>()
   private nextId = 1
   private nextProposalId = 1
   private readonly proposals = new Map<string, ProposalRecord[]>()
@@ -182,7 +184,10 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
     if (request.status !== change.from) return { ok: false, reason: 'wrong_status' }
     if (!this.passes(tenantId, change.guard, id)) return { ok: false, reason: 'conflict' }
     request.status = change.to
-    if (change.expiresAt !== undefined) request.expiresAt = change.expiresAt
+    if (change.expiresAt !== undefined) {
+      request.expiresAt = change.expiresAt
+      this.reminded.delete(request.id)
+    }
     if (change.slot) Object.assign(request, change.slot)
     if (change.proposals) {
       this.proposals.set(
@@ -240,6 +245,28 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
         note: null,
         at: now,
       })
+    }
+    return due.map((r) => ({ ...r }))
+  }
+
+  async remindExpiring(
+    tenantId: string,
+    now: EpochMs,
+    before: EpochMs,
+    notify?: MailKind[],
+  ): Promise<RequestRecord[]> {
+    const due = this.requests.filter(
+      (r) =>
+        r.tenantId === tenantId &&
+        r.status === 'requested' &&
+        r.expiresAt !== null &&
+        r.expiresAt > now &&
+        r.expiresAt <= before &&
+        !this.reminded.has(r.id),
+    )
+    for (const request of due) {
+      this.reminded.add(request.id)
+      this.enqueue(request, notify, now)
     }
     return due.map((r) => ({ ...r }))
   }

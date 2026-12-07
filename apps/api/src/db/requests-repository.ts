@@ -1,5 +1,5 @@
 import type { EpochMs } from '@studio-booking/core'
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import type {
   ChangeStatusResult,
   ConflictGuard,
@@ -218,7 +218,11 @@ export class DrizzleRequestsRepository implements RequestsRepository {
           updatedAt: at,
           ...(change.expiresAt === undefined
             ? {}
-            : { expiresAt: change.expiresAt === null ? null : new Date(change.expiresAt) }),
+            : {
+                expiresAt: change.expiresAt === null ? null : new Date(change.expiresAt),
+                // A new deadline is reminded of again.
+                expiryReminderSentAt: null,
+              }),
           ...(change.slot
             ? {
                 locationId: change.slot.locationId,
@@ -326,6 +330,40 @@ export class DrizzleRequestsRepository implements RequestsRepository {
         })),
       )
       await enqueue(tx, tenantId, ids, notify, at)
+      return rows.map(toRecord)
+    })
+  }
+
+  async remindExpiring(
+    tenantId: string,
+    now: EpochMs,
+    before: EpochMs,
+    notify?: MailKind[],
+  ): Promise<RequestRecord[]> {
+    return this.db.transaction(async (tx) => {
+      const at = new Date(now)
+      // `updated_at` is left untouched: a reminder is not a change of the request.
+      const rows = await tx
+        .update(requests)
+        .set({ expiryReminderSentAt: at })
+        .where(
+          and(
+            eq(requests.tenantId, tenantId),
+            eq(requests.status, 'requested'),
+            isNotNull(requests.expiresAt),
+            gt(requests.expiresAt, at),
+            lte(requests.expiresAt, new Date(before)),
+            isNull(requests.expiryReminderSentAt),
+          ),
+        )
+        .returning()
+      await enqueue(
+        tx,
+        tenantId,
+        rows.map((row) => row.id),
+        notify,
+        at,
+      )
       return rows.map(toRecord)
     })
   }

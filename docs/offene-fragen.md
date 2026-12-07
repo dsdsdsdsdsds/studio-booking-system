@@ -129,7 +129,12 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Zahlungsempfänger erfasst ist, sagt der Text weiterhin «Die Zahlungsinformationen erhältst
       du separat» – das muss die Betreiberin dann von Hand einlösen.
     - «Kalendereinladung» ist ein angehängter Kalendereintrag (.ics), keine Einladung mit Zusage.
-    - Erinnerung 4 h vor Ablauf (A6) und die Erinnerung an den Kunden fehlen.
+    - Erledigt seit 2026-12-07: Erinnerung an die Betreiberin 4 h vor Ablauf (A6), einmal je
+      Frist, mit denselben Links wie die Benachrichtigung; Vorlauf einstellbar
+      (`settings.expiry_reminder_hours`, 0 = aus). Geprüft wird alle 5 Minuten. Keine Erinnerung
+      für Vorschläge, die beim Kunden liegen.
+    - Die Erinnerung an den Kunden 24 h vor dem Termin fehlt (im Pflichtenheft «optional, im
+      Lean Start nicht nötig»).
     - Erledigt seit 2026-12-07: Storno-Link in der Zusage, «Alternative vorschlagen» (A2/A3).
 26. **Link der Betreiberin:** Wer den Link aus der Benachrichtigung hat, kann die Anfrage
     bestätigen, ablehnen und als bezahlt markieren – ohne Login (so im Pflichtenheft, Abschnitt

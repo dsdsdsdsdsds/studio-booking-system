@@ -119,6 +119,8 @@ interface Texts {
     intro: string
     acceptedSubject: (reference: string, offer: string, location: string, when: string) => string
     acceptedIntro: string
+    expiringSubject: (reference: string, deadline: string) => string
+    expiringIntro: string
     cancelledSubject: (reference: string, offer: string, location: string, when: string) => string
     cancelledIntro: string
     withdrawnIntro: string
@@ -233,6 +235,9 @@ const TEXTS: Record<Locale, Texts> = {
         `Proposal accepted ${reference}: ${offer}, ${location}, ${when}`,
       acceptedIntro:
         'The customer accepted one of your proposals. The request is open again for this time.',
+      expiringSubject: (reference, deadline) =>
+        `Reminder: request ${reference} expires on ${deadline}`,
+      expiringIntro: 'This request is still open and expires soon.',
       cancelledSubject: (reference, offer, location, when) =>
         `Cancellation ${reference}: ${offer}, ${location}, ${when}`,
       cancelledIntro: 'The customer cancelled the confirmed appointment:',
@@ -349,6 +354,9 @@ const TEXTS: Record<Locale, Texts> = {
         `Vorschlag angenommen ${reference}: ${offer}, ${location}, ${when}`,
       acceptedIntro:
         'Der Kunde hat einen deiner Vorschläge angenommen. Die Anfrage ist für diese Zeit wieder offen.',
+      expiringSubject: (reference, deadline) =>
+        `Erinnerung: Anfrage ${reference} verfällt am ${deadline}`,
+      expiringIntro: 'Diese Anfrage ist noch offen und verfällt bald.',
       cancelledSubject: (reference, offer, location, when) =>
         `Storno ${reference}: ${offer}, ${location}, ${when}`,
       cancelledIntro: 'Der Kunde hat den bestätigten Termin storniert:',
@@ -463,23 +471,40 @@ function received(context: MailContext): MailMessage | null {
 }
 
 /** The notification is written in the operator's language, whatever the customer used. */
-function operatorNotice(context: MailContext, accepted = false): MailMessage {
+function operatorNotice(
+  context: MailContext,
+  occasion: 'new' | 'accepted' | 'expiring' = 'new',
+): MailMessage | null {
   const { request, location, studio, offer, config } = context
   const locale = config.operatorLocale
   const t = TEXTS[locale]
   const room = studio?.rooms.find((r) => r.id === request.roomId)
   const when = formatAppointment(request.startsAt, request.endsAt, location.timezone, locale)
+  // A reminder is pointless once the request has been answered or has no deadline any more.
+  if (occasion === 'expiring' && (request.status !== 'requested' || request.expiresAt === null)) {
+    return null
+  }
   return {
     to: context.settings.operatorEmail,
     ...(request.customerEmail ? { replyTo: request.customerEmail } : {}),
-    subject: (accepted ? t.operator.acceptedSubject : t.operator.subject)(
-      request.reference,
-      localized(offer.name, offer.nameI18n, locale),
-      location.name,
-      when,
-    ),
+    subject:
+      occasion === 'expiring' && request.expiresAt !== null
+        ? t.operator.expiringSubject(
+            request.reference,
+            formatDeadline(request.expiresAt, location.timezone, locale),
+          )
+        : (occasion === 'accepted' ? t.operator.acceptedSubject : t.operator.subject)(
+            request.reference,
+            localized(offer.name, offer.nameI18n, locale),
+            location.name,
+            when,
+          ),
     text: lines(
-      accepted ? t.operator.acceptedIntro : t.operator.intro,
+      occasion === 'expiring'
+        ? t.operator.expiringIntro
+        : occasion === 'accepted'
+          ? t.operator.acceptedIntro
+          : t.operator.intro,
       '',
       summary(context, locale, location.name),
       '',
@@ -848,12 +873,14 @@ export function renderMail(kind: MailKind, context: MailContext): MailMessage | 
     case 'alternative_proposed_customer':
       return alternativesProposed(context)
     case 'alternative_accepted_operator':
-      return operatorNotice(context, true)
+      return operatorNotice(context, 'accepted')
     case 'request_cancelled_customer':
       return cancelledForCustomer(context)
     case 'request_cancelled_operator':
       return cancelledForOperator(context)
     case 'invoice_customer':
       return invoice(context)
+    case 'request_expiring_operator':
+      return operatorNotice(context, 'expiring')
   }
 }

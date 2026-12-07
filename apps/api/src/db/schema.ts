@@ -56,6 +56,7 @@ export const mailKind = pgEnum('mail_kind', [
   'request_cancelled_customer',
   'request_cancelled_operator',
   'invoice_customer',
+  'request_expiring_operator',
 ])
 /** Languages of form, e-mails and operator pages (see `src/i18n/locale.ts`). */
 export const locale = pgEnum('locale', ['en', 'de'])
@@ -103,6 +104,8 @@ export const settings = pgTable('settings', {
   /** Whether an open request holds its slot until it expires; otherwise only confirmations block. */
   pendingRequestsBlock: boolean('pending_requests_block').notNull().default(false),
   requestExpiryHours: integer('request_expiry_hours').notNull().default(24),
+  /** The operator is reminded this many hours before an open request expires (A6); 0 = never. */
+  expiryReminderHours: integer('expiry_reminder_hours').notNull().default(4),
   /** A customer may cancel a confirmed appointment free of charge until this many hours before it. */
   freeCancellationHours: integer('free_cancellation_hours').notNull().default(24),
   /** Language of the operator's notifications and pages. */
@@ -290,6 +293,8 @@ export const requests = pgTable(
     status: requestStatus('status').notNull().default('requested'),
     /** End of the provisional hold while the request is open. */
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    /** Set when the operator was reminded of the current deadline; reset with a new deadline. */
+    expiryReminderSentAt: timestamp('expiry_reminder_sent_at', { withTimezone: true }),
     // Payment
     amountRappen: integer('amount_rappen').notNull(),
     currency: text('currency').notNull().default('CHF'),
