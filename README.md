@@ -29,7 +29,7 @@ als zweiter Weg im Repo.
 
 ```sh
 ddev start                           # Postgres 16, Mailpit, API (startet `pnpm dev`)
-ddev pnpm db:migrate
+ddev pnpm db:migrate                 # `ddev pnpm` ist ein eigener Befehl (.ddev/commands/web/pnpm)
 ddev pnpm db:seed
 ddev launch                          # https://studio-booking.ddev.site
 ddev launch -m                       # Test-Posteingang (Mailpit): alle E-Mails landen dort
@@ -37,7 +37,8 @@ ddev logs -f                         # Ausgabe der API
 ```
 
 Datenbank, Mailpit und alle nötigen Umgebungsvariablen sind in `.ddev/config.yaml` gesetzt
-(Platzhalter-Kalender, kein echter Versand). Eine `apps/api/.env` braucht es dafür nicht.
+(Platzhalter-Kalender, kein echter Versand). ddev selbst kennt nur `ddev npm`; ohne den eigenen
+Befehl geht immer `ddev exec pnpm …`. Eine `apps/api/.env` braucht es dafür nicht.
 Einstellungen: `https://studio-booking.ddev.site/admin`, der Anmelde-Link kommt im
 Test-Posteingang an.
 

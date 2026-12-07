@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+## Description: Run pnpm inside the web container
+## Usage: pnpm [flags] [args]
+## Example: "ddev pnpm db:migrate" or "ddev pnpm test"
+## ExecRaw: true
+
+pnpm "$@"
