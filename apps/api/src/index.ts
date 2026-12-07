@@ -1,11 +1,15 @@
 import { serve } from '@hono/node-server'
+import { getConnInfo } from '@hono/node-server/conninfo'
 import { DEFAULT_TIMEZONE } from '@studio-booking/core'
 import { createApp } from './app'
 import { createCalendarProvider } from './calendar/factory'
 import { DrizzleCalendarSyncRepository } from './db/calendar-sync-repository'
 import { createDb } from './db/client'
+import { DrizzleRequestsRepository } from './db/requests-repository'
 import { DrizzleSlotsRepository } from './db/slots-repository'
 import { loadEnv } from './env'
+import { generateReference } from './requests/reference'
+import { expireRequests } from './requests/service'
 
 const env = loadEnv()
 const { db } = createDb(env.DATABASE_URL)
@@ -28,13 +32,36 @@ const calendar = createCalendarProvider(
   },
 )
 
-const app = createApp({
+const services = {
   repository: new DrizzleSlotsRepository(db),
+  requests: new DrizzleRequestsRepository(db),
   calendar,
   now,
+  generateReference,
+}
+
+const clientIpHeader = env.CLIENT_IP_HEADER?.toLowerCase()
+const app = createApp({
+  ...services,
   tenantSlug: env.TENANT_SLUG,
   corsOrigins: env.CORS_ORIGINS,
+  clientKey: (c) => {
+    // Behind a proxy the first entry of the forwarded header is the client.
+    const forwarded = clientIpHeader ? c.req.header(clientIpHeader)?.split(',')[0]?.trim() : ''
+    return forwarded || getConnInfo(c).remote.address || 'unknown'
+  },
 })
+
+// Unanswered requests expire after the answer deadline (Pflichtenheft, section 6).
+const EXPIRY_CHECK_MS = 5 * 60_000
+setInterval(() => {
+  expireRequests(services, env.TENANT_SLUG).then(
+    (expired) => {
+      if (expired.length > 0) console.log(`Expired ${expired.length} unanswered request(s).`)
+    },
+    () => console.error('Could not expire unanswered requests.'),
+  )
+}, EXPIRY_CHECK_MS).unref()
 
 serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   console.log(`API listening on http://localhost:${info.port}`)

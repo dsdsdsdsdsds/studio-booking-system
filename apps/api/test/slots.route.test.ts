@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
-import { deps } from './fixtures'
+import { requestDeps } from './requests.fixtures'
 
 const app = () =>
-  createApp({ ...deps(), tenantSlug: 'default', corsOrigins: ['https://example.test'] })
+  createApp({
+    ...requestDeps().deps,
+    tenantSlug: 'default',
+    corsOrigins: ['https://example.test'],
+  })
 
 describe('GET /v1/slots', () => {
   it('returns the requestable slots as JSON', async () => {

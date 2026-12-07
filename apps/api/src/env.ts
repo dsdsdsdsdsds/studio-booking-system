@@ -36,6 +36,12 @@ const envSchema = z.object({
     .transform((value): 'none' | 'fixture' | 'live' =>
       value === 'live' || value === 'fixture' ? value : 'none',
     ),
+  /**
+   * Header that carries the client address when the API runs behind a reverse proxy that sets it
+   * (e.g. `x-forwarded-for`). Unset = use the address of the connection. Only set this behind a
+   * trusted proxy: otherwise clients can forge the header and evade the rate limit.
+   */
+  CLIENT_IP_HEADER: optionalSecret,
   GOOGLE_SERVICE_ACCOUNT_EMAIL: optionalSecret,
   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: optionalSecret,
   // Far below the maximum feed age of 1 h, so that a cached feed never looks stale by itself.
