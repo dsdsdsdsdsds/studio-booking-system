@@ -119,6 +119,10 @@ export const settings = pgTable('settings', {
   payeePostalCode: text('payee_postal_code'),
   payeeCity: text('payee_city'),
   payeeCountry: text('payee_country').notNull().default('CH'),
+  /** VAT number as printed on the bill, e.g. `CHE-123.456.789 MWST`; `null` = not liable. */
+  vatNumber: text('vat_number'),
+  /** VAT rate contained in the prices, in hundredths of a percent (810 = 8.1 %). */
+  vatRateBasisPoints: integer('vat_rate_basis_points'),
   /** Personal data of requests is removed this many days after the appointment or last status change. */
   retentionDays: integer('retention_days').notNull().default(60),
   updatedAt: updatedAt(),

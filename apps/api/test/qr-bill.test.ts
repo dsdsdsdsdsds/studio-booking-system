@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { isQRReferenceValid, isSCORReferenceValid } from 'swissqrbill/utils'
 import { createApp } from '../src/app'
 import { deliverMail, manageUrl } from '../src/mail/delivery'
-import { paymentReference, qrBillData, renderQrBill } from '../src/payment/qr-bill'
+import {
+  formatVatRate,
+  includedVat,
+  paymentReference,
+  qrBillData,
+  renderQrBill,
+} from '../src/payment/qr-bill'
+import { mailContext } from '../src/mail/delivery'
+import { confirmationBill } from '../src/mail/templates'
+import { NOW } from './fixtures'
 import { confirmRequest, submitRequest } from '../src/requests/service'
 import type { PayeeConfig, TenantConfig } from '../src/slots/repository'
 import { tenantConfig } from './fixtures'
@@ -20,6 +29,7 @@ const payee = (overrides: Partial<PayeeConfig> = {}): PayeeConfig => ({
   postalCode: '6300',
   city: 'Zug',
   country: 'CH',
+  vat: null,
   ...overrides,
 })
 
@@ -124,7 +134,7 @@ describe('QR-bill in the confirmation', () => {
       '%PDF-',
     )
     expect(mail.text).toContain(
-      'Bezahlung: Die QR-Rechnung über CHF 140.00 findest du im Anhang (PDF). Du kannst sie mit deiner E-Banking-App scannen.',
+      'Bezahlung: Die QR-Rechnung über CHF 140.00 findest du im Anhang (PDF), sie ist sofort fällig. Du kannst sie mit deiner E-Banking-App scannen.',
     )
     expect(mail.text).not.toContain('separat')
     expect(failures).toEqual([])
@@ -132,7 +142,7 @@ describe('QR-bill in the confirmation', () => {
     const english = await confirmed(withPayee(), 'en')
     expect(english.mail.attachments![1]!.filename).toBe('qr-bill-A-TEST1.pdf')
     expect(english.mail.text).toContain(
-      'Payment: the QR-bill for CHF 140.00 is attached (PDF). You can scan it with your banking app.',
+      'Payment: the QR-bill for CHF 140.00 is attached (PDF) and due immediately. You can scan it with your banking app.',
     )
   })
 
@@ -185,5 +195,52 @@ describe('payment reference on the operator page', () => {
     expect(shown).toContain(reference.replace(/(.{4})(?=.)/g, '$1 '))
     expect(await page(withPayee(), false)).not.toContain('Zahlungsreferenz')
     expect(await page(tenantConfig(), true)).not.toContain('Zahlungsreferenz')
+  })
+})
+
+describe('invoice details', () => {
+  it('works out the VAT contained in a price', () => {
+    expect(includedVat(14_000, 810)).toBe(1049) // 140.00 / 108.1 × 8.1 = 10.4903…
+    expect(includedVat(18_000, 810)).toBe(1349)
+    expect(includedVat(10_810, 810)).toBe(810)
+    expect(includedVat(14_000, 260)).toBe(355)
+    expect(formatVatRate(810)).toBe('8.1')
+    expect(formatVatRate(800)).toBe('8')
+  })
+
+  async function document(config: TenantConfig, locale: 'de' | 'en') {
+    const context = requestDeps({ config })
+    await submitRequest(context.deps, anna({ locale }))
+    await confirmRequest(context.deps, input)
+    const mail = await mailContext(context.mailDeps, config, 'request-1')
+    return confirmationBill(mail!, NOW)!.document
+  }
+
+  it('names date, recipient and that the amount is due immediately', async () => {
+    const bill = await document(withPayee(), 'de')
+    expect(bill.title).toBe('Rechnung')
+    expect(bill.sender).toEqual(['Pilates Beispiel', 'Musterweg 7', '6300 Zug'])
+    expect(bill.rows).toEqual([
+      ['Angebot', 'Einzelstunde (60 Min.)'],
+      ['Termin', 'Mittwoch, 9. Dezember 2026, 10:00–11:00 Uhr'],
+      ['Preis', 'CHF 140.00'],
+      ['Anfragenummer', 'A-TEST1'],
+      ['Rechnungsdatum', 'Montag, 7. Dezember 2026'],
+      ['Rechnung an', 'Anna Muster'],
+      ['Zahlung', 'Sofort fällig'],
+    ])
+  })
+
+  it('shows VAT number, rate and amount when the payee is liable for VAT', async () => {
+    const vat = { number: 'CHE-123.456.789 MWST', rateBasisPoints: 810 }
+    const german = await document(withPayee({ vat }), 'de')
+    expect(german.sender.at(-1)).toBe('CHE-123.456.789 MWST')
+    expect(german.rows[2]).toEqual(['Preis', 'CHF 140.00 inkl. 8.1 % MWST (CHF 10.49)'])
+    const english = await document(withPayee({ vat }), 'en')
+    expect(english.title).toBe('Invoice')
+    expect(english.rows[2]).toEqual(['Price', 'CHF 140.00 incl. 8.1 % VAT (CHF 10.49)'])
+    expect(english.rows.at(-1)).toEqual(['Payment', 'Due immediately'])
+    // The amount to pay stays the price: VAT is contained, not added.
+    expect(english.data.amount).toBe(140)
   })
 })

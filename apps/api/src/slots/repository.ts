@@ -62,6 +62,8 @@ export interface PayeeConfig {
   city: string
   /** Two-letter country code. */
   country: string
+  /** VAT number and the rate contained in the prices (810 = 8.1 %); both or neither. */
+  vat: { number: string; rateBasisPoints: number } | null
 }
 
 /** Everything the slot calculation needs to know about one tenant. */

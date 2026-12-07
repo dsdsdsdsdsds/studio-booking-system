@@ -215,9 +215,16 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     - **Referenz = Anfragenummer:** Bei normaler IBAN steht sie lesbar in der Referenz
       (`RF37 ATES T1` für `A-TEST1`), bei QR-IBAN als Zahl; zusätzlich immer als Mitteilung.
       Die Referenz steht auch auf der Seite der Betreiberin, zum Abgleich im E-Banking.
-    - **Mehrwertsteuer:** Das PDF ist ein Zahlschein mit kurzer Kopfzeile, keine Rechnung mit
-      MWST-Nummer und Steuersatz. Ist die Betreiberin MWST-pflichtig? Dann braucht es mehr.
-    - **Zahlungsfrist:** Es wird keine genannt. Soll eine stehen (z. B. «bis zum Termin»)?
+    - **Mehrwertsteuer – entschieden (2026-12-07): Die Betreiberin ist MWST-pflichtig.** Das PDF
+      ist darum eine Rechnung: MWST-Nummer beim Absender, Rechnungsdatum, Name des Kunden,
+      Leistung und Termin, Betrag mit Satz und enthaltenem Steuerbetrag. Nummer und Satz sind
+      Einstellungen (`settings.vat_number`, `vat_rate_basis_points`, 810 = 8.1 %); ohne beide
+      erscheint keine MWST-Zeile. **Annahmen, bitte mit der Treuhänderin bzw. dem Treuhänder
+      klären:** (a) die Preise der Angebote verstehen sich inklusive MWST, (b) welcher Satz gilt,
+      (c) ob Name ohne Adresse des Kunden genügt (für Beträge bis CHF 400 verlangt das Gesetz
+      keine Angaben zum Empfänger, darüber Name und Ort).
+    - **Zahlungsfrist – entschieden (2026-12-07): sofort fällig.** Steht auf der Rechnung und im
+      Text der Zusage.
     - **Kein Zahlungspflichtiger auf der Rechnung:** Das Feld bleibt leer, weil keine Adresse
       des Kunden erhoben wird (Pflichtenheft: «Angaben zum Zahlungspflichtigen sind optional»).
     - **Unbrauchbares Konto** (Tippfehler in der IBAN, ausländische IBAN, andere Währung als

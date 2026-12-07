@@ -71,6 +71,13 @@
       "when": 1796642222154,
       "tag": "0009_icy_puma",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796642784412,
+      "tag": "0010_regular_red_ghost",
+      "breakpoints": true
     }
   ]
 }

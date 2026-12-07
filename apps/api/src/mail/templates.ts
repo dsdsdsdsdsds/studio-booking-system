@@ -2,10 +2,10 @@ import { localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import type { MailKind, ProposalRecord, RequestRecord } from '../requests/repository'
 import type { LocationConfig, OfferConfig, StudioConfig, TenantConfig } from '../slots/repository'
-import { formatAppointment, formatDeadline, formatMoney } from './format'
+import { formatAppointment, formatDate, formatDeadline, formatMoney } from './format'
 import { buildCalendarEntry } from './ics'
 import type { MailAttachment, MailMessage } from './mailer'
-import { qrBillData } from '../payment/qr-bill'
+import { formatVatRate, includedVat, qrBillData } from '../payment/qr-bill'
 import type { QrBillDocument } from '../payment/qr-bill'
 
 /** Addresses and links that are the same for every e-mail of this instance. */
@@ -84,7 +84,15 @@ interface Texts {
     howToCancel: (url: string) => string
     calendarDescription: (reference: string) => string
   }
-  bill: { title: string; filename: (reference: string) => string }
+  bill: {
+    title: string
+    filename: (reference: string) => string
+    invoiceDate: string
+    billedTo: string
+    terms: string
+    dueNow: string
+    priceWithVat: (amount: string, rate: string, vat: string) => string
+  }
   declined: { subject: (reference: string) => string; intro: string }
   expired: { subject: (reference: string) => string; intro: string; apology: string }
   alternatives: {
@@ -166,14 +174,22 @@ const TEXTS: Record<Locale, Texts> = {
       calendarEntry: 'You will find the appointment attached as a calendar entry (.ics).',
       paymentSeparately: 'You will receive the payment details separately.',
       paymentBill: (amount) =>
-        `Payment: the QR-bill for ${amount} is attached (PDF). You can scan it with your banking app.`,
+        `Payment: the QR-bill for ${amount} is attached (PDF) and due immediately. You can scan it with your banking app.`,
       paymentViaStudio: 'Payment is made directly through the studio.',
       cancellation: (hours) =>
         `Cancellation: free of charge up to ${hours} hours before the appointment; after that the full amount is due.`,
       howToCancel: (url) => `To cancel, use this link: ${url}`,
       calendarDescription: (reference) => `Request number ${reference}`,
     },
-    bill: { title: 'QR-bill', filename: (reference) => `qr-bill-${reference}.pdf` },
+    bill: {
+      title: 'Invoice',
+      filename: (reference) => `qr-bill-${reference}.pdf`,
+      invoiceDate: 'Invoice date',
+      billedTo: 'Billed to',
+      terms: 'Payment',
+      dueNow: 'Due immediately',
+      priceWithVat: (amount, rate, vat) => `${amount} incl. ${rate} % VAT (${vat})`,
+    },
     declined: {
       subject: (reference) => `Your request ${reference}`,
       intro:
@@ -270,14 +286,22 @@ const TEXTS: Record<Locale, Texts> = {
       calendarEntry: 'Den Termin findest du im Anhang als Kalendereintrag (.ics).',
       paymentSeparately: 'Die Zahlungsinformationen erhältst du separat.',
       paymentBill: (amount) =>
-        `Bezahlung: Die QR-Rechnung über ${amount} findest du im Anhang (PDF). Du kannst sie mit deiner E-Banking-App scannen.`,
+        `Bezahlung: Die QR-Rechnung über ${amount} findest du im Anhang (PDF), sie ist sofort fällig. Du kannst sie mit deiner E-Banking-App scannen.`,
       paymentViaStudio: 'Die Bezahlung erfolgt direkt über das Studio.',
       cancellation: (hours) =>
         `Absage: kostenlos bis ${hours} Stunden vor dem Termin, danach wird der volle Betrag fällig.`,
       howToCancel: (url) => `Absagen kannst du über diesen Link: ${url}`,
       calendarDescription: (reference) => `Anfragenummer ${reference}`,
     },
-    bill: { title: 'QR-Rechnung', filename: (reference) => `qr-rechnung-${reference}.pdf` },
+    bill: {
+      title: 'Rechnung',
+      filename: (reference) => `qr-rechnung-${reference}.pdf`,
+      invoiceDate: 'Rechnungsdatum',
+      billedTo: 'Rechnung an',
+      terms: 'Zahlung',
+      dueNow: 'Sofort fällig',
+      priceWithVat: (amount, rate, vat) => `${amount} inkl. ${rate} % MWST (${vat})`,
+    },
     declined: {
       subject: (reference) => `Deine Anfrage ${reference}`,
       intro:
@@ -539,6 +563,7 @@ export function confirmationBill(
   const locale = request.locale
   const t = TEXTS[locale]
   const { payee } = config
+  const price = formatMoney(request.amountRappen, request.currency)
   return {
     filename: t.bill.filename(request.reference),
     document: {
@@ -549,6 +574,7 @@ export function confirmationBill(
         payee.name,
         [payee.street, payee.buildingNumber].filter(Boolean).join(' '),
         `${payee.postalCode} ${payee.city}`,
+        payee.vat?.number ?? '',
       ].filter((line) => line.length > 0),
       rows: [
         [
@@ -559,8 +585,25 @@ export function confirmationBill(
           t.labels.date,
           formatAppointment(request.startsAt, request.endsAt, location.timezone, locale),
         ],
-        [t.labels.price, formatMoney(request.amountRappen, request.currency)],
+        [
+          t.labels.price,
+          payee.vat
+            ? t.bill.priceWithVat(
+                price,
+                formatVatRate(payee.vat.rateBasisPoints),
+                formatMoney(
+                  includedVat(request.amountRappen, payee.vat.rateBasisPoints),
+                  request.currency,
+                ),
+              )
+            : price,
+        ],
         [t.labels.reference, request.reference],
+        [t.bill.invoiceDate, formatDate(now, location.timezone, locale)],
+        ...(request.customerName
+          ? [[t.bill.billedTo, request.customerName] as [string, string]]
+          : []),
+        [t.bill.terms, t.bill.dueNow],
       ],
       createdAt: new Date(now),
     },

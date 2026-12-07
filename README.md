@@ -185,8 +185,12 @@ Abgleich im E-Banking). Dafür braucht es den Zahlungsempfänger in den Einstell
 update settings set
   payee_name = '…', payee_iban = 'CH.. …',           -- IBAN oder QR-IBAN (CH/LI)
   payee_street = '…', payee_building_number = '…',
-  payee_postal_code = '…', payee_city = '…';         -- payee_country: Standard 'CH'
+  payee_postal_code = '…', payee_city = '…',         -- payee_country: Standard 'CH'
+  vat_number = 'CHE-….….… MWST',                     -- nur wenn MWST-pflichtig
+  vat_rate_basis_points = 810;                       -- 810 = 8.1 %, in den Preisen enthalten
 ```
+
+Mit MWST-Nummer und Satz weist die Rechnung die enthaltene Steuer aus. Sie ist sofort fällig.
 
 Ohne Name, IBAN, PLZ und Ort – oder mit einer ungültigen IBAN – geht die Zusage ohne Rechnung
 hinaus und kündigt die Zahlungsinformationen «separat» an (bei ungültiger IBAN mit Warnung im

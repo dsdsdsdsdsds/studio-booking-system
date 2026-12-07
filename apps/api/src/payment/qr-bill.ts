@@ -38,6 +38,16 @@ export interface QrBillDocument {
   createdAt: Date
 }
 
+/** VAT contained in a price that includes it, in Rappen (rate in hundredths of a percent). */
+export function includedVat(amountRappen: number, rateBasisPoints: number): number {
+  return Math.round((amountRappen * rateBasisPoints) / (10_000 + rateBasisPoints))
+}
+
+/** `8.1` for 810, `2.6` for 260, `8` for 800. */
+export function formatVatRate(rateBasisPoints: number): string {
+  return String(rateBasisPoints / 100)
+}
+
 function compact(value: string): string {
   return value.replace(/\s+/g, '').toUpperCase()
 }

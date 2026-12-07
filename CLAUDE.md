@@ -83,7 +83,9 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
   - `src/payment/qr-bill.ts` – QR-Rechnung der Zusage (Pflichtenheft 11.2) mit **swissqrbill** und
     pdfkit: `paymentReference` (aus der Anfragenummer: `RF…` bei normaler IBAN, 27 Ziffern bei
     QR-IBAN), `qrBillData` (`null`, wenn keine gültige Rechnung möglich ist), `renderQrBill` (PDF).
-    Empfänger aus `settings.payee_*` (`TenantConfig.payee`). `deliverMail` erzeugt das PDF direkt
+    Empfänger aus `settings.payee_*` (`TenantConfig.payee`); mit `settings.vat_number` und
+    `vat_rate_basis_points` (810 = 8.1 %, Preise inklusive) weist die Rechnung die MWST aus
+    (`includedVat`). Die Rechnung ist sofort fällig (Entscheid 2026-12-07). `deliverMail` erzeugt das PDF direkt
     vor dem Versand der Zusage; scheitert das, geht die Zusage ohne Rechnung hinaus
     (`onBillFailure`, Warnung im Log). Texte dazu in `templates.ts` (`confirmationBill`).
   - `src/i18n/locale.ts` – `Locale` (`en` | `de`), `resolveLocale` (`de-CH` → `de`, unbekannt →
@@ -251,7 +253,8 @@ Kalender.
   `settings.free_cancellation_hours`). Der ganze Ablauf – vorschlagen, annehmen, bestätigen,
   absagen – lief von Hand über HTTP gegen lokales Postgres inkl. E-Mails. Geld fliesst nie
   automatisch: geschuldete Beträge und Rückerstattungen werden nur angezeigt.
-- QR-Rechnung in der Zusage (Details oben; Migration `0009_icy_puma.sql`: `settings.payee_*`).
+- QR-Rechnung in der Zusage (Details oben; Migrationen `0009_icy_puma.sql`: `settings.payee_*`,
+  `0010_regular_red_ghost.sql`: MWST-Nummer und -Satz).
   Der Seed setzt keinen Empfänger, ohne ihn bleibt der Satz «Zahlungsinformationen separat».
   Geprüft von Hand: PDF in beiden Sprachen angesehen, QR-Code zurückgelesen (normale IBAN und
   QR-IBAN, Beispielkonten aus der SIX-Dokumentation), Empfänger aus lokalem Postgres geladen,
@@ -259,7 +262,7 @@ Kalender.
   Betreiberin zeigt die Zahlungsreferenz.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 290, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 293, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

@@ -78,6 +78,10 @@ export class DrizzleSlotsRepository implements SlotsRepository {
               postalCode: rules.payeePostalCode,
               city: rules.payeeCity,
               country: rules.payeeCountry,
+              vat:
+                rules.vatNumber && rules.vatRateBasisPoints !== null && rules.vatRateBasisPoints > 0
+                  ? { number: rules.vatNumber, rateBasisPoints: rules.vatRateBasisPoints }
+                  : null,
             }
           : null,
       offers: offerRows.map((offer) => ({
