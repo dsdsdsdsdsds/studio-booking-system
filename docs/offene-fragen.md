@@ -369,11 +369,12 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
         keine harte Schranke.
       - Für den Kunden gelten die normalen Regeln: Absage über seinen Link, kostenlos bis
         24 h vorher – bei einem kurzfristig gebuchten Termin also von Anfang an nicht mehr
-        kostenlos. **Offen:** Ist das so gewollt? Und: Die 7-Tage-Regel für Serien ist
-        weiterhin nicht abgebildet.
-      - **Offen:** Jeder Termin einer Serie erzeugt eine eigene Zusage mit eigener Rechnung.
-        Das Pflichtenheft sieht «bezahlt wird pro Serie» vor – eine Sammelrechnung gibt es
-        nicht.
+        kostenlos. **Bestätigt von der Betreiberin (2026-12-07): so gewollt.**
+      - **Serien – von der Betreiberin gewünscht (2026-12-07), noch nicht gebaut:** Jeder
+        Termin einer Serie erzeugt heute eine eigene Zusage mit eigener Rechnung, und die
+        7-Tage-Absagefrist ist nicht abgebildet. Das Pflichtenheft sieht «bezahlt wird pro
+        Serie» vor. Vor dem Bau zu klären: wie eine Serie erfasst wird, eine Rechnung über
+        alles oder je Termin, was bei der Absage eines einzelnen Termins gilt.
     - **Annahmen beim Kalender-Feed:**
       - Nur bestätigte Termine (30 Tage zurück und alle künftigen), keine offenen Anfragen.
       - Inhalt: Name des Kunden, Angebot, Studio mit Adresse, Raum, Anfragenummer. Keine
