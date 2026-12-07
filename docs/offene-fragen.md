@@ -83,7 +83,7 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 
 ### Rückmeldungen der Betreiberin (2026-12-07)
 
-19. **Offene Anfragen blockieren nicht** – entschieden, **weicht vom Pflichtenheft ab** (Abschnitt 5
+19. **Offene Anfragen blockieren nicht** – entschieden, im Pflichtenheft nachgeführt (2026-12-07; wich ursprünglich ab, Abschnitt 5
     «− offene Anfragen», Abschnitt 6 Schritt 2 «sofort als vorläufig … blockiert»). Grund: Ohne
     Standort-Zuordnung würde jede Anfrage auch den anderen Standort samt Reisezeit sperren. Neu
     sperrt erst die Bestätigung. Folgen: Mehrere Kunden können dieselbe Zeit anfragen, die
@@ -331,6 +331,25 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Buchungssystem übernimmt keine Buchhaltung: keine fortlaufenden Rechnungsnummern (die
       Anfragenummer dient als Rechnungsnummer), keine Gutschriften, keine Umsatzlisten, kein
       Archiv der Rechnungen. Ob eine Export-Datei für die Buchhaltung gewünscht ist, ist offen.
+
+36. **Pflichtenheft nachgeführt (2026-12-07, Doc-Revision 159):** Alle Entscheide dieses Tages
+    stehen jetzt im Pflichtenheft (betroffene Abschnitte angepasst, neuer Abschnitt 16
+    «Entscheide während der Umsetzung»). Dabei sind drei Stellen aufgefallen, an denen das
+    ursprüngliche Pflichtenheft etwas verlangte, das nicht gebaut ist; das Pflichtenheft
+    beschreibt jetzt den gebauten Stand:
+    - **Geplante Stunden (Serien) lassen sich nicht als bestätigte Termine eintragen.** Das
+      Pflichtenheft sah vor, dass die Betreiberin direkt vereinbarte Serientermine «als bestätigt
+      einträgt». Dafür gibt es keine Oberfläche. Vorerst: im «Blockiert»-Kalender eintragen –
+      dann aber **ohne Reisezeit-Puffer** (vgl. Frage 4), die Reisezeit ist mitzublockieren.
+      **Offen:** Soll die Betreiberin Termine von Hand erfassen können (mit Standort, damit der
+      Puffer greift)?
+    - **Das System schreibt nichts in den Kalender der Betreiberin.** Ursprünglich war ein
+      provisorischer Eintrag bei der Anfrage und ein definitiver bei der Bestätigung vorgesehen.
+      Bestätigte Termine führt das System selbst; die Betreiberin sieht sie in der Übersicht
+      und über den Kalendereintrag (.ics), den nur der Kunde erhält. **Offen:** Soll die
+      Betreiberin die Zusage ebenfalls mit .ics bekommen?
+    - **Google Calendar über ein Dienstkonto, nur lesend** statt Anmeldung mit dem eigenen
+      Google-Konto (OAuth) mit Schreibrecht.
 
 ## Annahmen bei Alternativen und Storno
 

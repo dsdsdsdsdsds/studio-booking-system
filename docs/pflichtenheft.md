@@ -1,4 +1,4 @@
-> Quelle: Claude Doc «Pflichtenheft Buchungssystem Studio-Termine» (https://claude.ai/code/artifact/97b94ae3-da1d-4866-905f-ba49fbc919d3), Stand 2026-12-06 (Revision 136); das Doc ist massgeblich.
+> Quelle: Claude Doc «Pflichtenheft Buchungssystem Studio-Termine» (https://claude.ai/code/artifact/97b94ae3-da1d-4866-905f-ba49fbc919d3), Stand 2026-12-07 (Revision 159); das Doc ist massgeblich.
 > Markdown-Export: Das eingebettete Statusmodell-Diagramm in Abschnitt 6 fehlt im Export (nur Platzhalter).
 
 # Pflichtenheft Buchungssystem Studio-Termine
@@ -28,7 +28,7 @@ Die erste Version (Lean Start) ist ein Anfragesystem mit manueller Bestätigung:
 - Anfrageformular für Kunden
 - Benachrichtigung an mich, Bestätigen/Ablehnen/Alternative per Klick
 - Automatische E-Mails an Kunden
-- Provisorische Blockierung offener Anfragen
+- Sperrung der Zeit mit der Bestätigung (offene Anfragen blockieren nicht)
 
 **Nicht im Umfang (später oder nie):**
 
@@ -48,7 +48,7 @@ Die erste Version (Lean Start) ist ein Anfragesystem mit manueller Bestätigung:
 | Betreiber (ich) | Einziger Admin | Verfügbarkeit pflegen, Anfragen bearbeiten, Studio manuell buchen |
 | Studiobetreiber | Vermieter der Studios | Stellt Kalender-Feed bereit, hat keinen Zugriff aufs System |
 | PTminder / Kenko | Buchungssysteme der Studios | Liefern Belegungen per Google-Sync oder iCal |
-| Google Calendar | Zentrale Kalenderquelle | Eigene Verfügbarkeit, Studio-Feeds, bestätigte Termine |
+| Google Calendar | Zentrale Kalenderquelle | Eigene Verfügbarkeit, Studio-Feeds |
 
 ## 4. Datenmodell
 
@@ -57,11 +57,11 @@ Die zentrale Einheit ist der Standort: Jedes Studio gehört zu genau einem Stand
 | Objekt | Wichtigste Felder | Bemerkung |
 | --- | --- | --- |
 | Standort | Name, Stadt, Zeitzone, Status (aktiv / in Vorbereitung) | Zum Start: Zug und Zürich aktiv |
-| Studio | Name, Standort, Adresse, Lagebeschreibung (Quartier, Distanz zum Bahnhof), Buchungssystem, Priorität, Preis pro Stunde, Öffnungszeiten, Zahlungsweg (direkt = Standard / über Studio) | Priorität entscheidet, welches Studio bei mehreren freien gewählt wird; innerhalb des Studios die Raum-Priorität |
+| Studio | Name, Standort, Adresse, Lagebeschreibung (Quartier, Distanz zum Bahnhof), Buchungssystem, Priorität, Preis pro Stunde, Öffnungszeiten (der Zahlungsweg direkt / über Studio steht in den Einstellungen der Bezahlung) | Priorität entscheidet, welches Studio bei mehreren freien gewählt wird; innerhalb des Studios die Raum-Priorität |
 | Raum | Name, Studio, Priorität, ggf. Ausstattung | Jeder Raum hat eine eigene Kalenderquelle; ein Studio ist frei, wenn mindestens einer seiner Räume frei ist |
 | Kalenderquelle | Raum, Typ (Google-Kalender, iCal-URL), Semantik (Belegung oder Freigabefenster) | Semantik bestimmt, ob Termine «belegt» oder «frei» bedeuten |
 | Eigene Verfügbarkeit | Google-Kalender «Verfügbar» und «Blockiert», Standort-Zuordnung | Zuordnung z. B. über Kalender pro Standort oder Stichwort im Titel |
-| Anfrage | Kunde (Name, E-Mail, Telefon), Standort, Angebot, Start, Dauer, Status, zugewiesenes Studio und Raum, Nachricht, Zeitstempel, Betrag, Zahlungsreferenz, Zahlungsstatus | Kein separater Kundenstamm: Kontaktdaten gehören zur Anfrage. Statusmodell in Abschnitt 6 |
+| Anfrage | Kunde (Name, E-Mail, Telefon), Standort, Angebot, Start, Dauer, Status, zugewiesenes Studio und Raum, Nachricht, Zeitstempel, vereinbarter Betrag (Zahlungsstatus und Rechnungsadresse führt der Bezahlteil getrennt) | Kein separater Kundenstamm: Kontaktdaten gehören zur Anfrage. Statusmodell in Abschnitt 6 |
 | Angebot | Name, Dauer, Preis, buchbar im Lean Start (ja/nein) | Lean Start: Assessment 90 Min. / CHF 180, Einzelstunde 60 Min. / CHF 140 (Startpreis bis März 2027). Geplante Stunden (Serie ab 6 × 60 Min.) werden direkt vereinbart, nicht über das Formular (Abschnitt 6). Trainingsgruppe später |
 
 ## 5. Verfügbarkeitslogik
@@ -69,7 +69,7 @@ Die zentrale Einheit ist der Standort: Jedes Studio gehört zu genau einem Stand
 Ein Slot ist an Standort X anfragbar, wenn ich dort verfügbar bin und mindestens ein Studio am Standort frei ist.
 
 ```latex
-\text{Anfragbar}(X) = \big(\text{Verfügbar}(X) \setminus \text{Blockiert}\big) \cap \bigcup_{s \in X} \text{Frei}(s) \setminus \text{Offene Anfragen} \setminus \text{Bestätigte Termine}
+\text{Anfragbar}(X) = \big(\text{Verfügbar}(X) \setminus \text{Blockiert}\big) \cap \bigcup_{s \in X} \text{Frei}(s) \setminus \text{Bestätigte Termine}
 ```
 
 **Regeln:**
@@ -83,6 +83,10 @@ Ein Slot ist an Standort X anfragbar, wenn ich dort verfügbar bin und mindesten
 7. **Slot-Raster:** Startzeiten zur vollen oder halben Stunde; Dauer ergibt sich aus dem Angebot (Assessment 90 Min., Einzelstunde 60 Min.).
 8. **Fehlende Daten:** Ist ein Studio-Feed nicht aktuell (älter als 1 h) oder nicht erreichbar, gilt das Studio als belegt. Lieber keine Slots als falsche.
 
+**Offene Anfragen:** Eine offene Anfrage sperrt ihre Zeit nicht. Erst die Bestätigung sperrt sie, mehrere Anfragen für dieselbe Zeit sind möglich. Als Einstellung lässt sich umschalten, dass schon die Anfrage die Zeit bis zur Ablauffrist hält.
+
+**Eigene Verfügbarkeit:** Als Einstellung wählbar: nur in den Fenstern der «Verfügbar»-Kalender (Standard) oder immer, ausser wenn ein «Blockiert»-Kalender einen Eintrag hat. Ein «Verfügbar»-Kalender ohne Standort gilt für alle Standorte.
+
 ## 6. Buchungsprozess und Statusmodell
 
 Jede Anfrage durchläuft ein festes Statusmodell; der Kunde erhält eine Zusage erst, wenn ich das Studio im jeweiligen System gebucht habe.
@@ -92,16 +96,18 @@ Jede Anfrage durchläuft ein festes Statusmodell; der Kunde erhält eine Zusage 
 **Ablauf im Normalfall:**
 
 1. Kunde wählt Standort, Datum, Zeit und sendet die Anfrage.
-2. System setzt den Slot sofort als «vorläufig» in meinen Google Calendar (blockiert für weitere Anfragen) und merkt das vorgesehene Studio vor.
+2. System speichert die Anfrage und merkt das vorgesehene Studio vor. Die Zeit bleibt für weitere Anfragen offen, bis ich bestätige; in meinen Kalender schreibt das System nichts.
 3. Ich erhalte eine Benachrichtigung und buche das Studio manuell in PTminder bzw. Kenko.
-4. Ich bestätige per Klick; der Kunde erhält Zusage und Kalendereinladung, der Kalendereintrag wird definitiv.
+4. Ich bestätige per Klick; der Kunde erhält die Zusage mit Kalendereintrag (.ics) und Rechnung, und die Zeit ist ab jetzt gesperrt.
 
 **Regeln:**
 
-- **Ablauffrist:** Unbearbeitete Anfragen verfallen nach 24 h automatisch, die provisorische Blockierung wird aufgehoben.
-- **Alternative:** Ist das Studio nicht mehr frei, schlage ich 1–3 andere Slots vor; der Kunde nimmt per Link an. Ohne Antwort innert 24 h verfällt der Vorschlag.
+- **Ablauffrist:** Unbearbeitete Anfragen verfallen nach 24 h automatisch; 4 h vorher erhalte ich eine Erinnerung.
+- **Alternative:** Ist das Studio nicht mehr frei, schlage ich 1–3 andere Slots vor; der Kunde nimmt per Link an. Ohne Antwort innert 24 h verfällt der Vorschlag. Die Annahme bestätigt den Termin nicht automatisch: Die Anfrage ist für die neue Zeit wieder offen, ich buche das Studio und bestätige. Solange der Kunde nicht geantwortet hat, kann ich Vorschläge ersetzen oder zurückziehen.
 - **Storno:** Eine bestätigte Buchung kann storniert werden; die Studiobuchung muss ich manuell stornieren (siehe Abschnitt 11).
-- **Geplante Stunden:** Eine Serie ab 6 Stunden à 60 Min. vereinbare ich nach dem Assessment direkt mit dem Kunden, nicht über das Formular. Ich buche die Studios manuell und trage die Termine als bestätigt ein; sie blockieren die Verfügbarkeit wie bestätigte Anfragen. Bezahlt wird pro Serie per QR-Rechnung oder TWINT.
+- **Geplante Stunden:** Eine Serie ab 6 Stunden à 60 Min. vereinbare ich nach dem Assessment direkt mit dem Kunden, nicht über das Formular. Ich buche die Studios manuell. Im System lassen sich diese Termine noch nicht als bestätigt eintragen; bis dahin sperre ich sie über einen «Blockiert»-Kalender. Bezahlt wird pro Serie per QR-Rechnung oder TWINT.
+
+**Rückzug durch den Kunden:** Der Kunde kann eine offene Anfrage über den Link in seiner Eingangsbestätigung selbst zurückziehen.
 
 ## 7. Kundenseite: Anfrageformular
 
@@ -118,11 +124,13 @@ Das Formular führt in maximal drei Schritten zur abgeschickten Anfrage und funk
 | K7 | Spamschutz ohne Captcha-Hürde (z. B. Honeypot, Rate-Limit) | Muss |
 | K8 | Studio-Adresse wird erst in der Zusage genannt; vorher zeigt jeder Slot die ungefähre Lage (Quartier bzw. Kreis und Gehdistanz zum nächsten Bahnhof) | Soll |
 | K9 | Einbettbar in die bestehende Webseite: fügt sich optisch ein (Schrift, Farben), passt seine Höhe automatisch an, kein Scrollen im Scrollen. Technik offen (z. B. Web Component) | Soll |
-| K10 | Mehrsprachigkeit (DE / EN) | Kann |
+| K10 | Mehrsprachigkeit: Englisch als Standard, Deutsch als erste Erweiterung (Du-Form); gilt für Formular, E-Mails und Seiten | Muss |
 
 ## 8. Admin-Funktionen
 
 Ich bearbeite eine Anfrage direkt aus der Benachrichtigung heraus, ohne Login in ein separates Backend.
+
+Einstellungen, Kalender, Studios, Angebote und die Übersicht der Anfragen liegen auf eigenen Seiten. Dort melde ich mich ohne Passwort an: mit einem Link, der an meine E-Mail-Adresse geht, 15 Minuten gilt und einmal funktioniert.
 
 | Nr. | Anforderung | Priorität |
 | --- | --- | --- |
@@ -137,13 +145,13 @@ Ich bearbeite eine Anfrage direkt aus der Benachrichtigung heraus, ohne Login in
 
 ## 9. Schnittstellen
 
-Alle Schnittstellen sind im Lean Start rein lesend, ausser Google Calendar, in den das System provisorische und bestätigte Termine schreibt.
+Alle Schnittstellen sind im Lean Start rein lesend, auch Google Calendar; bestätigte Termine führt das System selbst.
 
 | System | Richtung | Mechanismus | Aktualität | Voraussetzung |
 | --- | --- | --- | --- | --- |
 | [PTminder](https://help.ptminder.com/en/articles/1858179-google-calendar-sync-integration) | Studio → Google | Google-Calendar-Sync-Add-on (einseitig) oder abonnierbare Kalender-URL | Sync alle 5 Min. | Studio richtet Sync für einen Raum-/Trainer-Kalender ein und teilt ihn mit mir |
 | [Kenko](https://bookee.portal.trainn.co/videos/Fgxs2DpXMMM-how-to-connect-your-staff-s-google-calendar-with-kenko) | Studio → Google | Google-Calendar-Sync pro Staff-Mitglied (einseitig) | automatisch bei Änderungen | Studio legt Raum bzw. mich als Staff an und verbindet einen Google-Kalender |
-| Google Calendar | lesen + schreiben | Google Calendar API (Events, Free/Busy), OAuth für mein Konto | Echtzeit | Eigenes Google-Konto, API-Projekt |
+| Google Calendar | lesen | Google Calendar API (Events) über ein Dienstkonto mit Leserecht; iCal-Links als Alternative | Echtzeit | Google-Konto mit API-Projekt; Kalender für das Dienstkonto freigegeben |
 
 **Anforderungen an die Integration:**
 
@@ -156,12 +164,12 @@ Kalenderquelle ist Google Calendar; eine Hybridvariante mit CalDAV für eigene D
 
 ## 10. Kommunikation mit Kunden
 
-Jeder Statuswechsel löst genau eine E-Mail an den Kunden aus; Texte sind als Vorlagen pflegbar.
+Jeder Statuswechsel löst genau eine E-Mail an den Kunden aus; die Texte stehen je Sprache fest im System (Englisch und Deutsch) und sind noch nicht als Vorlagen pflegbar.
 
 | Auslöser | Nachricht | Inhalt |
 | --- | --- | --- |
 | Anfrage eingegangen | Eingangsbestätigung | Zusammenfassung, Hinweis «noch nicht bestätigt», Antwort innert 24 h |
-| Bestätigt | Zusage | Datum, Zeit, Studio-Adresse, Kalendereinladung (.ics), Storno-Link, ggf. Zahlungslink |
+| Bestätigt | Zusage | Datum, Zeit, Studio-Adresse, Kalendereinladung (.ics), Storno-Link, QR-Rechnung (PDF) |
 | Alternative vorgeschlagen | Vorschlag | 1–3 Slots, Annahme per Klick, Frist |
 | Abgelehnt | Absage | Freundlicher Text, Link zu neuer Anfrage |
 | Abgelaufen | Info | Anfrage verfallen, Link zu neuer Anfrage |
@@ -190,11 +198,17 @@ Jedes Studio erhält das Attribut *Zahlungsweg* (Standard: direkt an mich):
 
 **Empfehlung Lean Start:** Selbst erzeugte QR-Rechnung in der Zusage-Mail (kostenlos, keine Kundenstammdaten) plus optional ein Payrexx-Zahlungslink für TWINT, im Lean Start manuell im Dashboard erstellt und in die Zusage kopiert. Den Status *bezahlt* setze ich per Klick, sobald die Zahlung im E-Banking bzw. bei Payrexx sichtbar ist. Konditionen und Tarife der Anbieter sind vor dem Entscheid direkt zu prüfen.
 
+**Umgesetzt:** Die Zusage enthält eine QR-Rechnung als PDF. Sie ist sofort fällig, weist die MWST aus (ich bin MWST-pflichtig, die Preise verstehen sich inklusive) und trägt die Anfragenummer als Referenz. Den Status *bezahlt* setze ich per Klick. Braucht ein Kunde eine Rechnung mit seiner Adresse, trägt er sie nach der Zusage über seinen Link ein; das Formular fragt keine Adresse ab. Der TWINT-Zahlungslink ist nicht umgesetzt.
+
+**Trennung von der Buchung:** Die Bezahlung ist ein eigener Teil mit eigener Schnittstelle und eigenen Daten (offen/bezahlt, Rechnungsadresse, Konto, MWST, welches Studio selbst kassiert). Eine andere Bezahllösung lässt sich einsetzen, ohne den Buchungsteil umzubauen. Eine Buchhaltung ersetzt das System nicht: keine fortlaufenden Rechnungsnummern, keine Gutschriften, kein Archiv.
+
 ### 11.3 Stornierung
 
 - **Storno durch Kunden:** kostenlos bis 24 h vor Termin für die erste Stunde (Assessment) und Einzelstunden, danach wird der volle Betrag fällig. Geplante Stunden (Serie ab 6 vorausgeplanten Stunden à 60 Min., ab Beginn angeboten) sind beidseitig verbindlich und werden verrechnet, ausser sie werden mindestens 7 Tage vorher abgesagt, etwa wegen Ferien oder eines Wettkampfs.
 - **Storno durch mich:** jederzeit möglich, mit Angebot eines Ersatztermins; bereits bezahlte Beträge werden zurückerstattet (Banküberweisung bzw. über den Zahlungsanbieter).
 - **Studiokosten:** Meine Stornofrist beim Kunden muss mindestens so lang sein wie die Stornofrist des Studios mir gegenüber; für Einzelstunden also höchstens 24 h.
+
+Im System gilt vorerst für alle Termine die Frist von 24 h; die 7-Tage-Regel für geplante Stunden ist nicht abgebildet. Geld fliesst nie automatisch: Geschuldete Beträge und fällige Rückerstattungen zeigt das System nur an.
 
 Die genauen Fristen je Studio sind noch offen (Abschnitt 15).
 
@@ -202,9 +216,9 @@ Die genauen Fristen je Studio sind noch offen (Abschnitt 15).
 
 | Bereich | Anforderung |
 | --- | --- |
-| Datenschutz | Konform mit revDSG (und DSGVO bei Kunden aus der EU); Datenschutzerklärung nennt Google als Auftragsbearbeiter; nur nötige Daten erheben; Löschung von Kundendaten nach definierter Frist |
+| Datenschutz | Konform mit revDSG (und DSGVO bei Kunden aus der EU); Datenschutzerklärung nennt Google als Auftragsbearbeiter; nur nötige Daten erheben; Löschung von Kundendaten 60 Tage nach dem Termin (von vergangenen Terminen bleibt nur der Name; bei offener Zahlung erst nach dem Bezahlen) |
 | Zuverlässigkeit | Nie einen Slot anbieten, der laut aktuellen Daten belegt ist; bei Datenlücken Slots ausblenden statt anzeigen |
-| Parallelität | Zwei gleichzeitige Anfragen für denselben Slot: nur die erste wird angenommen |
+| Parallelität | Zwei gleichzeitige Bestätigungen für dieselbe Zeit: nur die erste gilt. Mehrere offene Anfragen für dieselbe Zeit sind erlaubt |
 | Zeitzonen | Alle Zeiten in Europe/Zurich, Sommer-/Winterzeit korrekt |
 | Bedienbarkeit | Mobile first; Anfrage in unter 1 Minute; barrierearm (Tastatur, Kontraste) |
 | Performance | Verfügbarkeiten laden in unter 2 s |
@@ -222,7 +236,7 @@ Umgesetzt wird eine Eigenentwicklung als eigenständiger Dienst in TypeScript, v
 | Schnittstelle zur Webseite | Eigene JSON-API (freie Slots, Anfrage senden); die Webseite (pw-nuxt-kickstart, statisch generiert) ruft sie im Browser auf |
 | Formular | Vue-Komponente, zusätzlich als Web Component für fremde Seiten baubar |
 | Kalender | Google Calendar API und iCal-Feeds; Verfügbarkeitslogik als reine, getestete Funktionen |
-| Admin im Lean Start | Signierte Links in E-Mails; Studios, Räume und Angebote per Konfiguration bzw. Seed |
+| Admin im Lean Start | Signierte Links in E-Mails; Einstellungen, Kalender, Studios, Räume, Angebote und die Übersicht der Anfragen auf eigenen Seiten mit Anmeldung per Link |
 | Zahlung | QR-Rechnung mit `swissqrbill`, TWINT-Link später |
 | Tests | Vitest, Schwerpunkt Verfügbarkeitslogik |
 | Betrieb | Container auf Schweizer Hosting, getrennt vom PHP-Hosting der Webseite |
@@ -275,6 +289,29 @@ Jede Stufe baut auf der vorherigen auf, ohne die Architektur zu ändern; die nä
 - [x] Preise pro Standort bzw. Studio und Dauer festlegen
 
   Entschieden: Assessment CHF 180, Einzelstunde CHF 140 Startpreis bis März 2027 (Angebot im Datenmodell).
+
+## 16. Entscheide während der Umsetzung
+
+Diese Entscheide vom 7. Dezember 2026 weichen vom ursprünglichen Pflichtenheft ab oder ergänzen es; die betroffenen Abschnitte sind nachgeführt.
+
+| Thema | Entscheid | Abschnitt |
+| --- | --- | --- |
+| Offene Anfragen | Blockieren die Zeit nicht; erst die Bestätigung sperrt. Umschaltbar als Einstellung | 5, 6 |
+| Eigener Kalender | Das System schreibt in keinen Kalender, auch nicht in meinen; bestätigte Termine führt es selbst | 6 |
+| Eigene Verfügbarkeit | Wählbar: nur in «Verfügbar»-Fenstern oder immer ausser wenn blockiert | 5 |
+| Mehrsprachigkeit | Pflicht: Englisch als Standard, Deutsch als erste Erweiterung, Du-Form | 7 |
+| KI-Assistenten | Dürfen im Auftrag eines Kunden anfragen; die Anfrage ist als solche gekennzeichnet. Der Spamschutz wird nirgends öffentlich beschrieben | 7, 9 |
+| Rückzug | Der Kunde kann eine offene Anfrage selbst zurückziehen | 6 |
+| Alternative | Die Annahme bestätigt nicht automatisch; ich kann Vorschläge ersetzen oder zurückziehen | 6 |
+| Geplante Stunden | Die Stornofrist von 7 Tagen ist nicht abgebildet; es gilt überall 24 h. Serientermine lassen sich im System noch nicht als bestätigt eintragen; bis dahin sperre ich sie über einen «Blockiert»-Kalender | 11.3 |
+| Aufbewahrung | 60 Tage nach dem Termin; von vergangenen Terminen bleibt nur der Name, bei offener Zahlung erst nach dem Bezahlen; abgelehnte, verfallene und stornierte Anfragen werden anonymisiert | 12 |
+| Rechnung | QR-Rechnung mit MWST, Preise inklusive, sofort fällig (steht in den AGB); Rechnung mit Adresse nur auf Wunsch des Kunden nach der Zusage | 11.2 |
+| Bezahlung und Buchung | Getrennte Teile mit eigener Schnittstelle und eigenen Daten | 11 |
+| Preise | Stehen auch auf der Webseite und werden dort von Hand gepflegt; massgeblich für Anfrage und Rechnung ist das Buchungssystem | 7 |
+| Einstellungen | Eigene Seiten mit Anmeldung per Link an meine E-Mail-Adresse, ohne Passwort; ein zusätzliches Passwort ist vorgemerkt | 8 |
+| Entfernen von Studios und Räumen | Warnung bei bevorstehenden bestätigten Terminen, keine Sperre | 8 |
+| Meldungen | E-Mail an mich, wenn ein Kalender nicht lesbar ist, eine E-Mail endgültig scheitert oder Zahlungsinformationen nicht erzeugt werden konnten | 12 |
+| E-Mail-Texte | Stehen je Sprache fest im System, nicht als pflegbare Vorlagen | 10 |
 
 ## Anhang: Entscheidungsgrundlagen
 

@@ -11,8 +11,8 @@ dort nachführen statt raten.
   in Zug, Kenko in Zürich). Das System **liest** Studio-Kalender nur und schreibt nie hinein.
 - Anfragbar an Standort X = (eigene Verfügbarkeit an X − Blockierungen) ∩ (mindestens ein Raum
   eines Studios an X frei) − bestätigte Termine.
-- Offene Anfragen blockieren **nicht** (Entscheid 2026-12-07, weicht vom Pflichtenheft Abschnitt
-  5/6 ab): Erst die Bestätigung sperrt den Slot, mehrere Anfragen für dieselbe Zeit sind möglich.
+- Offene Anfragen blockieren **nicht** (Entscheid 2026-12-07, im Pflichtenheft Abschnitt 5/6
+  nachgeführt): Erst die Bestätigung sperrt den Slot, mehrere Anfragen für dieselbe Zeit sind möglich.
   Je Mandant umschaltbar mit `settings.pending_requests_block` (dann hält eine Anfrage bis
   `expires_at`).
 - Eigene Verfügbarkeit: je Mandant wählbar (`settings.availability_mode`). `calendars` (Standard)
@@ -360,4 +360,5 @@ Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs,
 README «Kalender anbinden»), Kalenderquellen in `/admin` erfassen, Test mit echtem
 Mail-Anbieter, Zahlungsempfänger erfassen und QR-Rechnung mit einer Banking-App scannen, Widget
 in die Nuxt-Webseite einbauen, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu:
-13–35).
+13–36). Das Pflichtenheft ist auf dem Stand der Entscheide vom 2026-12-07 (Doc-Revision 159,
+Abschnitt 16 listet sie); neue Entscheide dort **und** im Export `docs/pflichtenheft.md` nachführen.
