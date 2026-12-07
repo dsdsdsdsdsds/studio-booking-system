@@ -28,17 +28,17 @@ ersten Start bitte ausprobieren und Abweichungen melden; bis dahin bleibt `docke
 als zweiter Weg im Repo.
 
 ```sh
-ddev start                           # Postgres 16, Mailpit, API (startet `pnpm dev`)
-ddev pnpm db:migrate                 # `ddev pnpm` ist ein eigener Befehl (.ddev/commands/web/pnpm)
-ddev pnpm db:seed
+ddev start                           # Postgres 16, Mailpit, Migrationen, Seed, API
 ddev launch                          # https://studio-booking.ddev.site
 ddev launch -m                       # Test-Posteingang (Mailpit): alle E-Mails landen dort
 ddev logs -f                         # Ausgabe der API
 ```
 
 Datenbank, Mailpit und alle nötigen Umgebungsvariablen sind in `.ddev/config.yaml` gesetzt
-(Platzhalter-Kalender, kein echter Versand). ddev selbst kennt nur `ddev npm`; ohne den eigenen
-Befehl geht immer `ddev exec pnpm …`. Eine `apps/api/.env` braucht es dafür nicht.
+(Platzhalter-Kalender, kein echter Versand). `ddev start` wendet bei jedem Start neue Migrationen an und
+führt den Seed aus (beides tut nichts, wenn nichts zu tun ist). Einzelne Befehle: `ddev pnpm test`
+(eigener Befehl in `.ddev/commands/web/pnpm`; ddev selbst kennt nur `ddev npm`) oder immer
+`ddev exec pnpm …`. Eine `apps/api/.env` braucht es dafür nicht.
 Einstellungen: `https://studio-booking.ddev.site/admin`, der Anmelde-Link kommt im
 Test-Posteingang an.
 

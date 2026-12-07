@@ -1,6 +1,6 @@
 # Local development with ddev (https://ddev.com), e.g. on OrbStack.
 # NOT TESTED by the author of this file (no Docker available where it was written) –
-# see README «Lokal starten». First start: `ddev start`, then `ddev pnpm install`.
+# see README «Lokal starten». `ddev start` is all it takes.
 name: studio-booking
 type: generic
 docroot: ''
@@ -11,10 +11,11 @@ database:
   type: postgres
   version: '16'
 # The API (Hono, port 3000 inside the container) is started with the project and served at
-# https://studio-booking.ddev.site
+# https://studio-booking.ddev.site. Every start installs what is missing, applies new
+# migrations and seeds (both do nothing if there is nothing to do), so `ddev start` is enough.
 web_extra_daemons:
   - name: api
-    command: 'pnpm install --frozen-lockfile && pnpm dev'
+    command: 'pnpm install --frozen-lockfile && pnpm db:migrate && pnpm db:seed && pnpm dev'
     directory: /var/www/html
 web_extra_exposed_ports:
   - name: api
