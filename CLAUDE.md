@@ -37,7 +37,7 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
   - `types.ts` Eingabe-/Ausgabetypen, `intervals.ts` Intervallmengen, `time.ts`
     Zeitzonen/Öffnungszeiten (über `Intl`), `availability.ts` → `computeSlots(input): Slot[]`.
   - Zeitpunkte sind Epoch-Millisekunden (UTC), Intervalle halboffen `[start, end)`.
-- `apps/api` – Hono (Node), Zod-Validierung; später `@hono/zod-openapi`.
+- `apps/api` – Hono (Node), Zod-Validierung.
   - `src/slots/service.ts` – `getSlots(deps, query)`: lädt Konfiguration und Termine über
     `SlotsRepository`, Kalender über `CalendarProvider`, ruft `computeSlots` auf. Frameworkfrei
     und mit In-Memory-Implementierungen getestet.
@@ -85,6 +85,10 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
   - `src/routes/` – dünne HTTP-Schicht. `GET /v1/config` (Standorte, Angebote, Antwortfrist,
     Links zu Datenschutz/AGB aus `settings`; `?locale=`), `GET /v1/slots?locations=zug,zuerich&offer=…&from=…&to=…`,
     `POST /v1/requests` (Zod, Honeypot-Feld `website`, Rate-Limit je Client, Body max. 16 KB),
+    `GET /v1/openapi.json` und `GET /llms.txt` (`openapi.ts`, `docs.ts`): von Hand geschriebene
+    OpenAPI-3.1-Beschreibung der drei öffentlichen Aufrufe und Kurzanleitung für KI-Assistenten.
+    `test/openapi.test.ts` prüft echte Antworten gegen die Schemas (`additionalProperties: false`):
+    **neues Feld in einer öffentlichen Antwort ⇒ in `openapi.ts` nachtragen**, sonst rot.
     `GET|POST /a/:token` (`actions.ts`): Seite der Betreiberin zum Bestätigen, Ablehnen und
     «bezahlt» Markieren. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
     (POST, danach Redirect). Seite mit `no-store`, `no-referrer`, strikter CSP, ohne CORS.
@@ -220,10 +224,12 @@ Kalender.
   `0006_reflective_giant_girl.sql`. Der Seed setzt für diesen Mandanten `operator_locale = de`
   und eine Platzhalter-Übersetzung «Private session». In beiden Sprachen im Browser durchgespielt
   inkl. E-Mails. Einstellungen und Übersetzungen sind vorerst nur in der DB änderbar.
+- OpenAPI-Beschreibung und `llms.txt` für Programme und KI-Assistenten; `429` trägt neu
+  `Retry-After`. Nicht mit einem echten Assistenten ausprobiert.
 - Noch nicht gebaut: Alternative vorschlagen (A2/A3), Storno, Zahlungsinformationen/QR-Rechnung in
   der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
-  Nuxt-Webseite (dort noch nie ausprobiert), OpenAPI-Beschreibung, Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 221, widget 30).
+  Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 230, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

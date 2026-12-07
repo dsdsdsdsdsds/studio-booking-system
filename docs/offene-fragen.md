@@ -161,14 +161,19 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     - Die Nachricht beim Ablehnen wird so weitergegeben, wie die Betreiberin sie schreibt – sie
       sieht dafür auf ihrer Seite, in welcher Sprache der Kunde angefragt hat.
     - Fehlermeldungen der API selbst sind englisch; das Formular zeigt eigene Texte.
-30. **KI-Assistenten als Kunden:** Ein Assistent kann im Auftrag eines Kunden anfragen – über das
-    Formular (beschriftete Standardfelder, kein Captcha) oder direkt über die API (drei Aufrufe,
-    JSON). Bekannte Grenzen: Das Rate-Limit und das versteckte Spamschutz-Feld unterscheiden
-    nicht zwischen Assistent und Spam; füllt ein Assistent das versteckte Feld aus, wird die
-    Anfrage stillschweigend verworfen (darum trägt es die Beschriftung «Leave this field
-    empty»). Es gibt noch keine maschinenlesbare Beschreibung der API (OpenAPI). Die
-    Einwilligung gibt der Assistent im Namen des Kunden. Offen: Soll das ausdrücklich unterstützt
-    werden (OpenAPI, eigener Hinweis für Assistenten)?
+30. **KI-Assistenten als Kunden:** ausdrücklich unterstützt (Entscheid 2026-12-07). Ein Assistent
+    kann im Auftrag eines Kunden anfragen – über das Formular (beschriftete Standardfelder, kein
+    Captcha) oder direkt über die API. Dafür gibt es `GET /v1/openapi.json` (OpenAPI 3.1) und
+    `GET /llms.txt` (Kurzanleitung mit Regeln). Bekannte Grenzen:
+    - Rate-Limit und verstecktes Spamschutz-Feld unterscheiden nicht zwischen Assistent und
+      Spam. Füllt ein Assistent das versteckte Feld aus, wird die Anfrage stillschweigend
+      verworfen; darum ist es im Formular mit «Leave this field empty» beschriftet und in der
+      Beschreibung ausdrücklich verboten.
+    - Die Einwilligung gibt der Assistent im Namen des Kunden; die Beschreibung verlangt, dass
+      er sie nur mit dessen Zustimmung sendet. Prüfen lässt sich das nicht.
+    - Eine Anfrage verrät nicht, ob sie von einem Assistenten stammt. Offen: Soll das abgefragt
+      und der Betreiberin angezeigt werden?
+    - Mit einem echten Assistenten ist das noch nicht ausprobiert.
 
 ## Annahmen im Formular
 

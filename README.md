@@ -121,6 +121,16 @@ Test-Posteingang. Die sechs auskommentierten Zeilen am Ende des E-Mail-Blocks in
 und die E-Mails unter http://localhost:8025 lesen – samt Link zum Bestätigen. Es verlässt nichts
 den Rechner.
 
+## Schnittstelle für Programme und KI-Assistenten
+
+- `GET /v1/openapi.json` – maschinenlesbare Beschreibung (OpenAPI 3.1) der drei öffentlichen
+  Aufrufe: Angebote und Standorte, freie Zeiten, Anfrage senden.
+- `GET /llms.txt` – dasselbe als kurze Anleitung in Klartext, mit den Regeln für Assistenten, die
+  im Auftrag eines Kunden anfragen (echte Kontaktdaten, Einwilligung nur mit Zustimmung der
+  Person, Feld `website` nie senden, bei `429` die Zeit aus `Retry-After` abwarten).
+
+Die Seiten der Betreiberin sind darin bewusst nicht beschrieben.
+
 ## Sprachen
 
 Formular, E-Mails und die Seiten der Betreiberin gibt es auf Englisch (Standard) und Deutsch.
