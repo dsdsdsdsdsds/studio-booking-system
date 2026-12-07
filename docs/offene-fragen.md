@@ -9,9 +9,12 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 
 1. **Öffnungszeiten, Raumnamen, Adressen, Lagebeschreibung, Stundenpreise** von Studio Mojo und
    Studio xoxo fehlen. Der Seed enthält Platzhalter (täglich 07:00–21:00, «Raum 1/2 (Platzhalter)»).
-2. **Standort-Zuordnung der eigenen Verfügbarkeit:** Kalender pro Standort oder Stichwort im Titel
-   (Pflichtenheft, Abschnitt 4)? Umgesetzt ist «ein Verfügbar-Kalender pro Standort»
-   (`calendar_sources.role = own_availability` mit `location_id`).
+2. **Eigene Kalender und Standort-Zuordnung:** Richtung entschieden (2026-12-07). Die Betreiberin
+   will mehrere eigene Kalender einspeisen und je Kalender festlegen, ob seine Einträge generell
+   freigeben oder generell blockieren (entspricht `role = own_availability` / `own_blocked`).
+   Eine Zuordnung zu Standorten ist kein Teil des Lean Starts, soll aber möglich bleiben.
+   Noch umzusetzen: Ein freigebender Kalender ohne `location_id` gilt für alle Standorte (heute
+   wird er keinem Standort zugeordnet und ergibt keine Slots). Blockierungen je Standort: später.
 3. **Status «Alternative vorgeschlagen»:** Blockieren die 1–3 vorgeschlagenen Slots provisorisch,
    bis der Kunde antwortet (24 h)? Dafür fehlt noch eine Tabelle für Vorschläge. Aktuell blockieren
    nur `requested` (bis `expires_at`) und `confirmed`.
@@ -19,8 +22,9 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
    Anfrage mit Status `confirmed` in der DB erfasst, oder genügt der Eintrag im Google Calendar
    («Blockiert»)? Im zweiten Fall kennt das System den Standort nicht und kann keinen
    Reisezeit-Puffer anwenden.
-5. **Feed-Semantik und Feed-Typ je Raum** (Belegung bestätigt? iCal-Link von Kenko?) – beim
-   Einrichten je Studio klären.
+5. **Feed-Semantik und Feed-Typ je Raum:** Die Raum-Kalender der Studios bilden laut Betreiberin
+   immer die Belegung ab (`busy`), nicht Freigabefenster (2026-12-07). Noch offen: Feed-Typ je
+   Studio (Google-Kalender oder iCal-Link, insbesondere bei Kenko).
 6. **Dürfen Studio-ID und Raum-ID in der öffentlichen Slot-Antwort stehen?** Aktuell ja (nur IDs
    und Lagebeschreibung, nie Name oder Adresse, vgl. K8). Alternative: nur Standort und Lage.
 7. **Löschfrist für Kundendaten** (Abschnitt 12) ist nicht definiert.
@@ -48,7 +52,8 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     gebaut ist der Lesezugriff über ein Google-Dienstkonto (Scope `calendar.readonly`). Folge:
     Jeder Kalender muss ausdrücklich mit der Dienstkonto-Adresse geteilt werden – auch die
     Raum-Kalender der Studios. Können die Studios das, oder hat die Betreiberin dort das Recht
-    «Freigabe verwalten»? Falls nicht, braucht es OAuth mit ihrem Konto. Das Schreiben von
+    «Freigabe verwalten»? Falls nicht, braucht es OAuth mit ihrem Konto.
+    Entschieden (2026-12-07): OAuth vorerst nicht umsetzen; erst bei Mojo und xoxo nachfragen. Das Schreiben von
     vorläufigen/bestätigten Terminen in den eigenen Kalender (Abschnitt 6) ist mit dem
     Nur-Lese-Zugriff bewusst nicht möglich und später separat zu lösen.
 14. **«Frei» markierte und ganztägige Termine:** Google markiert ganztägige Termine standardmässig
