@@ -8,6 +8,13 @@
       "when": 1796601133796,
       "tag": "0000_wooden_baron_zemo",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796631580822,
+      "tag": "0001_closed_frank_castle",
+      "breakpoints": true
     }
   ]
 }

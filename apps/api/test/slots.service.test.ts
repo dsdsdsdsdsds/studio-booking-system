@@ -212,3 +212,35 @@ describe('parseBound', () => {
     expect(parseBound('2026-12-09T08:00Z', TZ, 'to')).toBe(Date.UTC(2026, 11, 9, 8))
   })
 })
+
+describe('getSlots – availability mode «unless blocked»', () => {
+  function config() {
+    const tenant = tenantConfig()
+    tenant.settings = { ...tenant.settings, availabilityMode: 'unless_blocked' }
+    // No «available» calendars at all: only rooms and the «blocked» calendar are read.
+    for (const location of tenant.locations) location.availabilitySources = []
+    return tenant
+  }
+
+  it('offers the free room time at every location without an «available» calendar', async () => {
+    const feeds = defaultFeeds()
+    delete feeds['avail-zug']
+    delete feeds['avail-zuerich']
+    const result = await getSlots(
+      deps({ config: config(), feeds }),
+      query({ from: '2026-12-09', to: '2026-12-09' }),
+    )
+    // Opening hours 08:00–20:00 at both locations.
+    expect(result.slots.filter((s) => s.location === 'zug')).toHaveLength(23)
+    expect(result.slots.filter((s) => s.location === 'zuerich')).toHaveLength(23)
+  })
+
+  it('still honours the «blocked» calendar', async () => {
+    const feeds = { ...defaultFeeds(), blocked: fresh([iv(wed(8), wed(18))]) }
+    const result = await getSlots(
+      deps({ config: config(), feeds }),
+      query({ locations: ['zug'], from: '2026-12-09', to: '2026-12-09' }),
+    )
+    expect(brief(result.slots)).toEqual(['18:00 zug', '18:30 zug', '19:00 zug'])
+  })
+})

@@ -1,0 +1,2 @@
+CREATE TYPE "public"."availability_mode" AS ENUM('calendars', 'unless_blocked');--> statement-breakpoint
+ALTER TABLE "settings" ADD COLUMN "availability_mode" "availability_mode" DEFAULT 'calendars' NOT NULL;

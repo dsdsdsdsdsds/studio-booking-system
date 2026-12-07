@@ -30,6 +30,7 @@ export const calendarSourceRole = pgEnum('calendar_source_role', [
 ])
 export const calendarSourceType = pgEnum('calendar_source_type', ['google', 'ical'])
 export const feedSemantics = pgEnum('feed_semantics', ['busy', 'free'])
+export const availabilityMode = pgEnum('availability_mode', ['calendars', 'unless_blocked'])
 /**
  * Status model of a request (Pflichtenheft, section 6):
  * angefragt → bestätigt / abgelehnt / Alternative vorgeschlagen / abgelaufen / storniert.
@@ -71,6 +72,8 @@ export const settings = pgTable('settings', {
     .primaryKey()
     .references(() => tenants.id, { onDelete: 'cascade' }),
   timezone: text('timezone').notNull().default('Europe/Zurich'),
+  /** `calendars` = available only in the windows of the «available» calendars; `unless_blocked` = always. */
+  availabilityMode: availabilityMode('availability_mode').notNull().default('calendars'),
   minLeadMinutes: integer('min_lead_minutes').notNull().default(1440),
   horizonDays: integer('horizon_days').notNull().default(42),
   slotGridMinutes: integer('slot_grid_minutes').notNull().default(30),
@@ -166,7 +169,7 @@ export const calendarSources = pgTable(
     role: calendarSourceRole('role').notNull(),
     /** Set for role `room`. */
     roomId: uuid('room_id').references(() => rooms.id, { onDelete: 'cascade' }),
-    /** Set for role `own_availability`. */
+    /** Role `own_availability`: the location the calendar applies to; `null` = all locations. */
     locationId: uuid('location_id').references(() => locations.id, { onDelete: 'cascade' }),
     type: calendarSourceType('type').notNull(),
     /** Google calendar ID or iCal URL. */

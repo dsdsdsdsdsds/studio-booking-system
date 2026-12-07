@@ -55,6 +55,7 @@ export class DrizzleSlotsRepository implements SlotsRepository {
       tenantId,
       timezone: rules.timezone,
       settings: {
+        availabilityMode: rules.availabilityMode,
         minLeadMinutes: rules.minLeadMinutes,
         horizonDays: rules.horizonDays,
         slotGridMinutes: rules.slotGridMinutes,
@@ -77,7 +78,12 @@ export class DrizzleSlotsRepository implements SlotsRepository {
         timezone: location.timezone,
         status: location.status,
         availabilitySources: sources
-          .filter((s) => s.row.role === 'own_availability' && s.row.locationId === location.id)
+          // An «available» calendar without a location applies to every location.
+          .filter(
+            (s) =>
+              s.row.role === 'own_availability' &&
+              (s.row.locationId === null || s.row.locationId === location.id),
+          )
           .map((s) => s.source),
         studios: studioRows
           .filter((studio) => studio.locationId === location.id)
