@@ -70,7 +70,15 @@ export interface Commitment {
   expiresAt?: EpochMs
 }
 
+/**
+ * Where the trainer's own availability comes from:
+ * `calendars` = only the windows of the «available» calendars,
+ * `unless_blocked` = always, unless blocked (the «available» calendars are not consulted).
+ */
+export type AvailabilityMode = 'calendars' | 'unless_blocked'
+
 export interface AvailabilitySettings {
+  availabilityMode: AvailabilityMode
   /** Earliest slot start = now + lead. */
   minLeadMinutes: number
   /** Latest slot start = now + horizon. */

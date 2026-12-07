@@ -625,3 +625,126 @@ describe('computeSlots – daylight saving time', () => {
     expect(starts(slots)).toEqual(['11:00', '11:30', '12:00'])
   })
 })
+
+describe('computeSlots – availability mode «unless blocked»', () => {
+  const unlessBlocked = { ...DEFAULT_SETTINGS, availabilityMode: 'unless_blocked' as const }
+  const wednesday = iv(wed(0), wed(24))
+
+  it('default mode «calendars» still needs an availability calendar', () => {
+    expect(DEFAULT_SETTINGS.availabilityMode).toBe('calendars')
+    expect(computeSlots(input({ range: wednesday, locations: [location('zug')] }))).toEqual([])
+  })
+
+  it('offers every free room time without any availability calendar', () => {
+    const slots = computeSlots(
+      input({ settings: unlessBlocked, range: wednesday, locations: [location('zug')] }),
+    )
+    // Opening hours 08:00–20:00, 60 min: first start 08:00, last start 19:00.
+    expect(starts(slots)).toHaveLength(23)
+    expect(starts(slots)[0]).toBe('08:00')
+    expect(starts(slots).at(-1)).toBe('19:00')
+  })
+
+  it('still removes blockings, room occupancies and commitments', () => {
+    const slots = computeSlots(
+      input({
+        settings: unlessBlocked,
+        range: iv(wed(8), wed(14)),
+        locations: [
+          location('zug', {
+            studios: [
+              {
+                id: 'zug-studio',
+                priority: 1,
+                openingHours: daily('08:00', '20:00'),
+                rooms: [room('zug-room', { feed: feed([iv(wed(8), wed(9))]) })],
+              },
+            ],
+          }),
+        ],
+        blocked: [feed([iv(wed(10), wed(11))])],
+        commitments: [{ locationId: 'zug', start: wed(12), end: wed(13), kind: 'confirmed' }],
+      }),
+    )
+    expect(starts(slots)).toEqual(['09:00', '11:00', '13:00', '13:30'])
+  })
+
+  it('keeps the travel buffer around appointments at another location', () => {
+    const slots = computeSlots(
+      input({
+        settings: unlessBlocked,
+        range: iv(wed(8), wed(15)),
+        locations: [location('zug')],
+        commitments: [{ locationId: 'zuerich', start: wed(10), end: wed(11), kind: 'confirmed' }],
+      }),
+    )
+    // 2 h before 10:00 and after 11:00 are needed for travelling.
+    expect(starts(slots)).toEqual(['13:00', '13:30', '14:00', '14:30'])
+  })
+
+  it('offers nothing while a «blocked» calendar is stale or unreachable', () => {
+    for (const blocked of [
+      feed([], NOW - 61 * MINUTE),
+      { ok: false, fetchedAt: null, events: [] },
+    ]) {
+      const slots = computeSlots(
+        input({
+          settings: unlessBlocked,
+          range: wednesday,
+          locations: [location('zug')],
+          blocked: [blocked],
+        }),
+      )
+      expect(slots).toEqual([])
+    }
+  })
+
+  it('ignores availability calendars, even stale ones', () => {
+    const slots = computeSlots(
+      input({
+        settings: unlessBlocked,
+        range: wednesday,
+        locations: [
+          location('zug', {
+            availability: [feed([iv(wed(9), wed(10))]), feed([], NOW - 2 * HOUR)],
+          }),
+        ],
+      }),
+    )
+    expect(starts(slots)).toHaveLength(23)
+  })
+
+  it('respects lead time and horizon', () => {
+    const slots = computeSlots(input({ settings: unlessBlocked, locations: [location('zug')] }))
+    expect(slots[0]?.start).toBe(NOW + 24 * HOUR)
+    expect(slots.at(-1)!.start).toBeLessThanOrEqual(NOW + 42 * DAY)
+  })
+
+  it('follows the opening hours across the time change', () => {
+    // Sunday, 28 March 2027: clocks go from 02:00 to 03:00.
+    const slots = computeSlots(
+      input({
+        now: zh(2027, 3, 20, 8),
+        settings: unlessBlocked,
+        range: iv(zh(2027, 3, 28), zh(2027, 3, 29)),
+        locations: [
+          location('zug', {
+            studios: [
+              {
+                id: 'zug-studio',
+                priority: 1,
+                openingHours: daily('00:00', '06:00'),
+                rooms: [room('zug-room', { feed: feed([], zh(2027, 3, 20, 8)) })],
+              },
+            ],
+          }),
+        ],
+      }),
+    )
+    // 02:00 and 02:30 do not exist; the 01:30 slot is 60 real minutes and ends at 03:30.
+    expect(starts(slots)).toEqual([
+      ...['00:00', '00:30', '01:00', '01:30'],
+      ...['03:00', '03:30', '04:00', '04:30', '05:00'],
+    ])
+  })
+})

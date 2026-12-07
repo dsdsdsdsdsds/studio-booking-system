@@ -50,7 +50,7 @@ export function roomFreeIntervals(
 
 /**
  * Time in which the trainer can take an appointment at the location:
- * availability there, minus blockings, minus commitments (those at other locations
+ * availability there (or any time, in mode `unless_blocked`), minus blockings, minus commitments (those at other locations
  * widened by the travel buffer).
  */
 export function trainerFreeIntervals(
@@ -62,11 +62,15 @@ export function trainerFreeIntervals(
   // A stale «blocked» calendar could hide a blocking, so nothing is offered at all.
   if (input.blocked.some((feed) => !isFeedFresh(feed, now, settings))) return []
 
-  const available = union(
-    ...location.availability
-      .filter((feed) => isFeedFresh(feed, now, settings))
-      .map((f) => f.events),
-  )
+  const available =
+    settings.availabilityMode === 'unless_blocked'
+      ? // Available at any time; rooms, blockings and commitments still limit the result.
+        [window]
+      : union(
+          ...location.availability
+            .filter((feed) => isFeedFresh(feed, now, settings))
+            .map((f) => f.events),
+        )
   const blocked = union(...input.blocked.map((feed) => feed.events))
 
   const commitments = activeCommitments(input.commitments, now)
