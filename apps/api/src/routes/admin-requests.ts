@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { html } from 'hono/html'
+import type { AdminRepository, AdminSettings } from '../admin/repository'
 import { localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import { manageUrl } from '../mail/delivery'
@@ -9,16 +11,20 @@ import type { MailSettings } from '../mail/templates'
 import type { PaymentState, Payments } from '../payment/payments'
 import type { RequestRecord, RequestsRepository } from '../requests/repository'
 import type { TenantConfig } from '../slots/repository'
+import { bookingTitle } from './admin-booking'
+import { feedUrl } from './feed'
 import type { Page } from './pages'
 
 /** What the settings pages provide to the overview of requests. */
 export interface RequestsOverviewDeps {
   requests: RequestsRepository
+  /** Keeps the name of the current feed link. */
+  admin: AdminRepository
   payment: Payments
   mail: MailSettings
   linkSecret: string
   now: () => number
-  load: () => Promise<{ config: TenantConfig; locale: Locale }>
+  load: () => Promise<{ config: TenantConfig; settings: AdminSettings; locale: Locale }>
   page: (c: Context, locale: Locale, title: string, body: Page) => Response | Promise<Response>
 }
 
@@ -40,6 +46,21 @@ const en = {
   anonymous: 'Name removed',
   minutes: 'min',
   open: 'Open',
+  feed: {
+    title: 'Appointments in your calendar',
+    off: 'Your confirmed appointments can be offered as a calendar that you subscribe to in your calendar app (Google Calendar: «Other calendars» → «From URL»). It shows who, what and where, but no contact data.',
+    on: 'Subscribe to this address in your calendar app (Google Calendar: «Other calendars» → «From URL»). Anyone who has it can read your appointments, so do not pass it on.',
+    delay:
+      'The calendar app decides how often it reads the address; Google Calendar can take several hours to show a change. The overview above is always current.',
+    notBlocked:
+      'Do not add this calendar here as a «Blocked» calendar – the system already knows these appointments.',
+    address: 'Address',
+    create: 'Create address',
+    renew: 'New address (the old one stops working)',
+    switchOff: 'Switch off',
+    renewed: 'The address is new. Subscribe to it in your calendar app.',
+    switchedOff: 'The calendar is switched off; the old address no longer works.',
+  },
 }
 
 const de: typeof en = {
@@ -60,6 +81,21 @@ const de: typeof en = {
   anonymous: 'Name entfernt',
   minutes: 'Min.',
   open: 'Öffnen',
+  feed: {
+    title: 'Termine in deinem Kalender',
+    off: 'Deine bestätigten Termine lassen sich als Kalender anbieten, den du in deiner Kalender-App abonnierst (Google Calendar: «Weitere Kalender» → «Per URL»). Er zeigt wer, was und wo, aber keine Kontaktdaten.',
+    on: 'Abonniere diese Adresse in deiner Kalender-App (Google Calendar: «Weitere Kalender» → «Per URL»). Wer sie hat, kann deine Termine lesen – gib sie also nicht weiter.',
+    delay:
+      'Wie oft die Adresse gelesen wird, bestimmt die Kalender-App; Google Calendar zeigt eine Änderung teils erst nach mehreren Stunden. Die Übersicht oben ist immer aktuell.',
+    notBlocked:
+      'Trage diesen Kalender hier nicht als «Blockiert»-Kalender ein – das System kennt diese Termine bereits.',
+    address: 'Adresse',
+    create: 'Adresse erstellen',
+    renew: 'Neue Adresse (die alte funktioniert nicht mehr)',
+    switchOff: 'Ausschalten',
+    renewed: 'Die Adresse ist neu. Abonniere sie in deiner Kalender-App.',
+    switchedOff: 'Der Kalender ist ausgeschaltet; die alte Adresse funktioniert nicht mehr.',
+  },
 }
 
 const TEXTS: Record<Locale, typeof en> = { en, de }
@@ -72,11 +108,26 @@ export function requestsTitle(locale: Locale): string {
 /**
  * Overview of open and upcoming requests (Pflichtenheft A4): what waits for the operator
  * (sorted by deadline), what waits for the customer, the appointments ahead and what is still
- * to be paid. Read-only; every entry links to the operator's page of that request.
+ * to be paid. Read-only; every entry links to the operator's page of that request. Below it the
+ * operator switches the appointments feed for her calendar app on and off.
  */
 export function requestsOverviewRoutes(deps: RequestsOverviewDeps) {
-  return new Hono().get('/requests', async (c) => {
-    const { config, locale } = await deps.load()
+  const setFeed = async (id: string | null) => {
+    const { config } = await deps.load()
+    await deps.admin.updateSettings(config.tenantId, { calendarFeedId: id }, deps.now())
+  }
+  const app = new Hono()
+  // A new name makes a new address; the previous one stops working at once.
+  app.post('/requests/feed', async (c) => {
+    await setFeed(randomBytes(16).toString('base64url'))
+    return c.redirect('/admin/requests?feed=renewed', 303)
+  })
+  app.post('/requests/feed/off', async (c) => {
+    await setFeed(null)
+    return c.redirect('/admin/requests?feed=off', 303)
+  })
+  return app.get('/requests', async (c) => {
+    const { config, settings, locale } = await deps.load()
     const t = TEXTS[locale]
     const now = deps.now()
     const owing = await deps.payment.owing(config.tenantId)
@@ -132,7 +183,15 @@ export function requestsOverviewRoutes(deps: RequestsOverviewDeps) {
       c,
       locale,
       t.title,
-      html`<p>${t.intro}</p>
+      html`${
+          c.req.query('feed') === 'renewed'
+            ? html`<p class="notice">${t.feed.renewed}</p>`
+            : c.req.query('feed') === 'off'
+              ? html`<p class="notice">${t.feed.switchedOff}</p>`
+              : ''
+        }
+        <p>${t.intro}</p>
+        <p><a href="/admin/book">${bookingTitle(locale)}</a></p>
         <h2>${t.waiting} (${waiting.length})</h2>
         ${
           waiting.length === 0
@@ -156,6 +215,32 @@ export function requestsOverviewRoutes(deps: RequestsOverviewDeps) {
             ? html`<h2>${t.unpaid} (${unpaid.length})</h2>
                 ${unpaid.map((r) => card(r, paymentNote(r)))}`
             : ''
+        }
+        <h2>${t.feed.title}</h2>
+        ${
+          settings.calendarFeedId === null
+            ? html`<p>${t.feed.off}</p>
+                <p class="hint">${t.feed.delay}</p>
+                <form method="post" action="/admin/requests/feed">
+                  <button type="submit" class="secondary">${t.feed.create}</button>
+                </form>`
+            : html`<p>${t.feed.on}</p>
+                <label for="feed">${t.feed.address}</label>
+                <input
+                  type="text"
+                  id="feed"
+                  readonly
+                  value="${feedUrl(settings.calendarFeedId, deps)}"
+                />
+                <p class="hint">${t.feed.delay} ${t.feed.notBlocked}</p>
+                <div class="actions">
+                  <form method="post" action="/admin/requests/feed" class="inline">
+                    <button type="submit" class="link">${t.feed.renew}</button>
+                  </form>
+                  <form method="post" action="/admin/requests/feed/off" class="inline">
+                    <button type="submit" class="link">${t.feed.switchOff}</button>
+                  </form>
+                </div>`
         }`,
     )
   })

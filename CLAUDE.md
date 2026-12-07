@@ -151,7 +151,16 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     bevorstehenden bestätigten Terminen warnt. `admin-requests.ts`: Übersicht `/admin/requests`
     (A4) – wartet auf die Betreiberin (nach Frist), wartet auf den Kunden, kommende Termine,
     noch nicht bezahlt; nur lesend, jede Zeile führt auf die Seite der Anfrage
-    (`RequestsRepository.listCurrent`).
+    (`RequestsRepository.listCurrent`); darunter schaltet sie den Termin-Feed ein, erneuert ihn
+    oder schaltet ihn aus (`settings.calendar_feed_id`). `admin-booking.ts`: `/admin/book` – die
+    Betreiberin bucht selbst im Namen eines Kunden (`bookForCustomer`): Angebot (auch ein nicht
+    im Formular buchbares) → freie Zeiten ohne Vorlauf (`searchSlots(…, { operator: true })`) →
+    Angaben des Kunden; sofort `confirmed`, nur die Zusage geht hinaus, `submitted_by =
+operator`. Wie beim Bestätigen werden beim Speichern die Kalender **nicht** erneut gelesen
+    (sie hat den Raum dann schon im Studio gebucht), nur eigene Termine samt Reisezeit.
+    `GET /feed/:token.ics` (`feed.ts`, nur mit `admin`): bestätigte Termine (30 Tage zurück und
+    künftige) als abonnierbarer Kalender, ohne E-Mail/Telefon; der Link (`k1.…`, läuft nicht ab)
+    gilt nur, solange er den in den Einstellungen gespeicherten Feed-Namen trägt.
     Gemeinsames Layout in `pages.ts`. **GET ändert nie etwas** (Link-Scanner, Vorschauen); erst der Knopf
     (POST, danach Redirect). Seite mit `no-store`, `no-referrer`, strikter CSP, ohne CORS.
   - `src/db/` – Drizzle-Schema (`schema.ts`), Client, Seed, `DrizzleSlotsRepository`,
@@ -231,9 +240,10 @@ Einzelnes Paket: `pnpm --filter @studio-booking/core test`. Vor jedem Abschluss 
   Kein sichtbarer Text steht fest im Code ausserhalb der Wörterbücher: Formular
   `packages/widget/src/messages.ts`, E-Mails `apps/api/src/mail/templates.ts` (`TEXTS`), Seiten der
   Betreiberin `apps/api/src/routes/actions.ts`, des Kunden `routes/customer.ts`, der
-  Einstellungen `routes/admin.ts`, `routes/admin-catalog.ts` und `routes/admin-requests.ts`
+  Einstellungen `routes/admin.ts`, `routes/admin-catalog.ts`, `routes/admin-requests.ts` und
+  `routes/admin-booking.ts`
   sowie des Bezahlteils `payment/payments.ts` und `payment/qr-bill-method.ts` (je `TEXTS`).
-  Neue Sprache = Eintrag in diesen neun
+  Neue Sprache = Eintrag in diesen zehn
   plus `LOCALES` (API: `src/i18n/locale.ts`, Enum `locale` im Schema). Deutsch: Du-Form,
   Schweizer Schreibweise («ss» statt «ß»). Jeder neue Text braucht beide Sprachen.
 - Prettier: keine Semikolons, einfache Anführungszeichen, 100 Zeichen. ESLint flat config.
@@ -342,9 +352,14 @@ Kalender.
   gegen Postgres gespeichert und wieder gelesen.
 - Übersicht der Anfragen (A4) und Warnung vor dem Entfernen eines Studios/Raums mit
   bevorstehenden Terminen gebaut; Übersicht im mobilen Browser gegen lokales Postgres angesehen.
+- «Für einen Kunden buchen» und Termin-Feed gebaut (Details oben; Migration
+  `0020_nervous_vulture.sql`: `submitter` um `operator` erweitert, `settings.calendar_feed_id`).
+  Gegen die bestehende lokale DB und eine leere DB angewendet; im mobilen Browser gegen lokales
+  Postgres durchgespielt (Zeit wählen, Fehlermeldung, buchen, Zusage verschickt, Feed erstellen,
+  abrufen, erneuern, ausschalten). **Feed nie in einer echten Kalender-App abonniert.**
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 407, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 427, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -360,5 +375,5 @@ Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs,
 README «Kalender anbinden»), Kalenderquellen in `/admin` erfassen, Test mit echtem
 Mail-Anbieter, Zahlungsempfänger erfassen und QR-Rechnung mit einer Banking-App scannen, Widget
 in die Nuxt-Webseite einbauen, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu:
-13–36). Das Pflichtenheft ist auf dem Stand der Entscheide vom 2026-12-07 (Doc-Revision 159,
+13–37). Das Pflichtenheft ist auf dem Stand der Entscheide vom 2026-12-07 (Doc-Revision 163,
 Abschnitt 16 listet sie); neue Entscheide dort **und** im Export `docs/pflichtenheft.md` nachführen.

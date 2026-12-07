@@ -36,8 +36,11 @@ export interface RequestRecord {
   message: string | null
   /** Language the customer used; their e-mails are written in it. */
   locale: Locale
-  /** Who sent the request, as declared by the sender (not verifiable). */
-  submittedBy: 'person' | 'assistant'
+  /**
+   * Who sent the request: the customer or an assistant (as declared by the sender, not
+   * verifiable), or the operator, who entered the appointment for the customer herself.
+   */
+  submittedBy: 'person' | 'assistant' | 'operator'
   personalDataRemovedAt: EpochMs | null
   startsAt: EpochMs
   endsAt: EpochMs
@@ -78,7 +81,7 @@ export type NewRequest = Omit<
   | 'personalDataRemovedAt'
   | 'cancelledBy'
   | 'cancellationFee'
-> & { customerName: string; customerEmail: string; customerPhone: string }
+> & { customerName: string; customerEmail: string; customerPhone: string | null }
 
 export interface RetentionResult {
   /** Past appointments reduced to the chronicle (name kept, contact data and message removed). */
@@ -144,6 +147,8 @@ export interface RequestsRepository {
    * (e.g. past appointments still to be paid). Earliest appointment first.
    */
   listCurrent(tenantId: string, now: EpochMs, alsoIds: readonly string[]): Promise<RequestRecord[]>
+  /** Confirmed appointments that end after `from`, earliest first (for the appointments feed). */
+  listConfirmed(tenantId: string, from: EpochMs): Promise<RequestRecord[]>
   /** Changes the status if it is still `change.from`, and logs the change. */
   changeStatus(tenantId: string, id: string, change: StatusChange): Promise<ChangeStatusResult>
   /** Alternatives proposed for a request, earliest first. */

@@ -185,6 +185,13 @@ export class InMemoryRequestsRepository implements RequestsRepository, MailOutbo
       .map((r) => ({ ...r }))
   }
 
+  async listConfirmed(tenantId: string, from: EpochMs): Promise<RequestRecord[]> {
+    return this.requests
+      .filter((r) => r.tenantId === tenantId && r.status === 'confirmed' && r.endsAt > from)
+      .sort((a, b) => a.startsAt - b.startsAt)
+      .map((r) => ({ ...r }))
+  }
+
   async findRequest(tenantId: string, id: string): Promise<RequestRecord | null> {
     const found = this.requests.find((r) => r.tenantId === tenantId && r.id === id)
     return found ? { ...found } : null

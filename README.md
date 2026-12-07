@@ -230,6 +230,23 @@ Unter `/admin/requests` steht die Übersicht aller offenen Anfragen, kommenden T
 offenen Zahlungen. Ebenfalls dort: Studios (Adresse, Öffnungszeiten, Zahlungsweg), Räume und Angebote (Preis,
 Dauer, Übersetzung). Neue Standorte entstehen weiterhin über den Seed bzw. die Datenbank.
 
+**Für einen Kunden buchen** (`/admin/book`, Link in der Übersicht der Anfragen): Angebot wählen –
+auch eines, das im Formular nicht erscheint –, eine freie Zeit antippen (ohne den Vorlauf von
+24 h), Name und E-Mail des Kunden eingeben. Der Termin ist sofort bestätigt; der Kunde erhält
+nur die Zusage (Kalendereintrag, Zahlungsinformationen, Link zum Absagen). Reihenfolge wie beim
+Bestätigen: zuerst den Raum im System des Studios buchen, dann speichern – die Kalender werden
+beim Speichern nicht nochmals gelesen, geprüft werden nur die eigenen bestätigten Termine samt
+Reisezeit.
+
+**Termine im eigenen Kalender** (unten in der Übersicht der Anfragen): «Adresse erstellen»
+erzeugt eine Adresse (`/feed/….ics`), die sich in jeder Kalender-App abonnieren lässt. Sie
+zeigt die bestätigten Termine (30 Tage zurück und alle künftigen) mit Name, Angebot, Studio und
+Raum, ohne E-Mail und Telefon. Die Adresse ist der Schlüssel: Wer sie kennt, kann die Termine
+lesen. «Neue Adresse» macht die alte sofort ungültig, «Ausschalten» ebenso. Wie oft gelesen
+wird, bestimmt die Kalender-App – Google Calendar braucht für abonnierte Kalender teils viele
+Stunden. Diesen Kalender nicht als «Blockiert»-Kalender eintragen (das System kennt die Termine
+schon).
+
 Fällt etwas still aus, erhält die Betreiberin eine E-Mail: ein Kalender ist nicht mehr lesbar,
 eine E-Mail wurde nach allen Versuchen aufgegeben, oder eine Zusage ging ohne QR-Rechnung hinaus.
 

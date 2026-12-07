@@ -341,15 +341,50 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Pflichtenheft sah vor, dass die Betreiberin direkt vereinbarte Serientermine «als bestätigt
       einträgt». Dafür gibt es keine Oberfläche. Vorerst: im «Blockiert»-Kalender eintragen –
       dann aber **ohne Reisezeit-Puffer** (vgl. Frage 4), die Reisezeit ist mitzublockieren.
-      **Offen:** Soll die Betreiberin Termine von Hand erfassen können (mit Standort, damit der
-      Puffer greift)?
+      **Entschieden und gebaut (2026-12-07):** siehe Frage 37.
     - **Das System schreibt nichts in den Kalender der Betreiberin.** Ursprünglich war ein
       provisorischer Eintrag bei der Anfrage und ein definitiver bei der Bestätigung vorgesehen.
       Bestätigte Termine führt das System selbst; die Betreiberin sieht sie in der Übersicht
-      und über den Kalendereintrag (.ics), den nur der Kunde erhält. **Offen:** Soll die
-      Betreiberin die Zusage ebenfalls mit .ics bekommen?
+      und über den Kalendereintrag (.ics), den nur der Kunde erhält. **Entschieden und gebaut
+      (2026-12-07):** statt einer .ics an die Betreiberin ein Kalender zum Abonnieren, siehe
+      Frage 37.
     - **Google Calendar über ein Dienstkonto, nur lesend** statt Anmeldung mit dem eigenen
       Google-Konto (OAuth) mit Schreibrecht.
+
+37. **Für einen Kunden buchen und Termine als Kalender (Wunsch der Betreiberin, 2026-12-07):**
+    Beides gebaut. Die Betreiberin will Serien weiterhin mit dem Kunden absprechen; das Buchen
+    im Namen eines Kunden ist allgemein gedacht (z. B. nach einem Telefonat). Sie erfasst einen
+    solchen Termin zweimal: im System des Studios und hier.
+    - **Annahmen beim Buchen:**
+      - Der Termin ist sofort bestätigt; der Kunde erhält nur die Zusage (keine
+        Eingangsbestätigung, keine Frist). Eine E-Mail-Adresse ist deshalb Pflicht, Telefon
+        freiwillig. Die Notiz sieht nur die Betreiberin.
+      - **Ohne Vorlauf von 24 h** (er dient nur der Zeit zum Bestätigen); alles andere wie im
+        Formular: eigene Verfügbarkeit, freie Räume, Reisezeit, Horizont.
+      - Auch Angebote, die im Formular nicht buchbar sind, lassen sich so buchen – z. B. ein
+        eigenes Angebot «Geplante Stunde» mit dem Serienpreis.
+      - Beim Speichern werden die Kalender nicht nochmals gelesen (der Raum ist dann im
+        Studio schon gebucht und erschiene als belegt). Geprüft wird nur gegen eigene
+        bestätigte Termine samt Reisezeit. Die Liste der freien Zeiten ist damit eine Hilfe,
+        keine harte Schranke.
+      - Für den Kunden gelten die normalen Regeln: Absage über seinen Link, kostenlos bis
+        24 h vorher – bei einem kurzfristig gebuchten Termin also von Anfang an nicht mehr
+        kostenlos. **Offen:** Ist das so gewollt? Und: Die 7-Tage-Regel für Serien ist
+        weiterhin nicht abgebildet.
+      - **Offen:** Jeder Termin einer Serie erzeugt eine eigene Zusage mit eigener Rechnung.
+        Das Pflichtenheft sieht «bezahlt wird pro Serie» vor – eine Sammelrechnung gibt es
+        nicht.
+    - **Annahmen beim Kalender-Feed:**
+      - Nur bestätigte Termine (30 Tage zurück und alle künftigen), keine offenen Anfragen.
+      - Inhalt: Name des Kunden, Angebot, Studio mit Adresse, Raum, Anfragenummer. Keine
+        E-Mail, kein Telefon, kein Link auf die Seite der Anfrage. Abonniert die Betreiberin
+        den Feed in Google Calendar, liest Google die Namen der Kunden (Google ist in der
+        Datenschutzerklärung als Auftragsbearbeiter zu nennen, Pflichtenheft Abschnitt 12).
+      - Die Adresse ist geheim und läuft nicht ab; «Neue Adresse» oder «Ausschalten» macht
+        sie ungültig. Wie schnell eine Änderung erscheint, bestimmt die Kalender-App (Google
+        Calendar: teils viele Stunden; Apple Kalender: einstellbar).
+      - Der Feed darf nicht als «Blockiert»-Kalender eingetragen werden: Die Termine wären
+        doppelt gezählt, und Einträge dort haben keinen Reisezeit-Puffer.
 
 ## Annahmen bei Alternativen und Storno
 

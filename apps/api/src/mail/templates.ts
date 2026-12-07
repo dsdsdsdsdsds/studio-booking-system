@@ -3,7 +3,7 @@ import type { Locale } from '../i18n/locale'
 import type { MailKind, ProposalRecord, RequestRecord } from '../requests/repository'
 import type { LocationConfig, OfferConfig, StudioConfig, TenantConfig } from '../slots/repository'
 import { formatAppointment, formatDeadline, formatMoney } from './format'
-import { buildCalendarEntry } from './ics'
+import { buildCalendarEntry, buildCalendarFeed } from './ics'
 import type { MailAttachment, MailMessage } from './mailer'
 import type { PaymentInstructions } from '../payment/method'
 import type { PaymentState } from '../payment/payments'
@@ -63,6 +63,12 @@ interface Texts {
     paymentSubject: (reference: string) => string
     paymentText: (reference: string, url: string) => string
     kinds: Record<MailKind, string>
+  }
+  /** The operator's appointments as a calendar she subscribes to. */
+  feed: {
+    name: (tenant: string) => string
+    nameRemoved: string
+    description: (reference: string, location: string, room: string | null) => string
   }
   languageName: string
   labels: {
@@ -178,6 +184,12 @@ const TEXTS: Record<Locale, Texts> = {
         invoice_customer: 'invoice with address to the customer',
         request_expiring_operator: 'reminder before expiry to you',
       },
+    },
+    feed: {
+      name: (tenant) => `Appointments ${tenant}`,
+      nameRemoved: 'Name removed',
+      description: (reference, location, room) =>
+        `Request ${reference}, ${location}${room ? `, room: ${room}` : ''}`,
     },
     languageName: 'English',
     labels: {
@@ -315,6 +327,12 @@ const TEXTS: Record<Locale, Texts> = {
         invoice_customer: 'Rechnung mit Adresse an den Kunden',
         request_expiring_operator: 'Erinnerung vor Ablauf an dich',
       },
+    },
+    feed: {
+      name: (tenant) => `Termine ${tenant}`,
+      nameRemoved: 'Name entfernt',
+      description: (reference, location, room) =>
+        `Anfrage ${reference}, ${location}${room ? `, Raum: ${room}` : ''}`,
     },
     languageName: 'Deutsch',
     labels: {
@@ -894,4 +912,38 @@ export function paymentAlert(
     subject: t.paymentSubject(reference),
     text: t.paymentText(reference, adminUrl(settings, 'settings')),
   }
+}
+
+/**
+ * The confirmed appointments as a calendar (.ics) the operator subscribes to. It carries what
+ * she needs at a glance – who, what, where – but no contact data; everything else is on the
+ * page of the request. Entries use the same UID as the customer's calendar entry.
+ */
+export function appointmentsFeed(
+  locale: Locale,
+  settings: MailSettings,
+  config: TenantConfig,
+  appointments: RequestRecord[],
+): string {
+  const t = TEXTS[locale].feed
+  const host = new URL(settings.publicApiUrl).hostname
+  return buildCalendarFeed(
+    t.name(config.tenantName),
+    appointments.map((request) => {
+      const location = config.locations.find((l) => l.id === request.locationId)
+      const studio = location?.studios.find((s) => s.id === request.studioId)
+      const room = studio?.rooms.find((r) => r.id === request.roomId)
+      const offer = config.offers.find((o) => o.id === request.offerId)
+      const what = offer ? localized(offer.name, offer.nameI18n, locale) : request.reference
+      return {
+        uid: `${request.reference}@${host}`,
+        start: request.startsAt,
+        end: request.endsAt,
+        summary: `${request.customerName ?? t.nameRemoved} – ${what}`,
+        location: studio ? studio.name + (studio.address ? `, ${studio.address}` : '') : null,
+        description: t.description(request.reference, location?.name ?? '–', room?.name ?? null),
+        createdAt: request.createdAt,
+      }
+    }),
+  )
 }

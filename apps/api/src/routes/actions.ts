@@ -68,6 +68,7 @@ interface PageTexts {
   payment: Record<Exclude<PaymentState, 'none'>, string>
   languages: Record<Locale, string>
   assistant: string
+  byOperator: string
   bookStudio: string
   confirmHint: string
   confirm: string
@@ -147,6 +148,7 @@ const TEXTS: Record<Locale, PageTexts> = {
     payment: { paid: 'paid', open: 'open', via_studio: 'through the studio' },
     languages: { en: 'English', de: 'German' },
     assistant: 'an AI assistant on behalf of the customer (self-declared)',
+    byOperator: 'you, on behalf of the customer',
     bookStudio: 'Book the studio',
     confirmHint:
       'Have you booked the studio? On confirming, the customer receives the confirmation with the address.',
@@ -227,6 +229,7 @@ const TEXTS: Record<Locale, PageTexts> = {
     payment: { paid: 'bezahlt', open: 'offen', via_studio: 'über das Studio' },
     languages: { en: 'Englisch', de: 'Deutsch' },
     assistant: 'einem KI-Assistenten im Auftrag des Kunden (eigene Angabe)',
+    byOperator: 'dir, im Namen des Kunden',
     bookStudio: 'Studio buchen',
     confirmHint:
       'Hast du das Studio gebucht? Mit dem Bestätigen erhält der Kunde die Zusage mit Adresse.',
@@ -330,7 +333,14 @@ function managePage(
         ${row(t.labels.name, request.customerName)} ${row(t.labels.email, request.customerEmail)}
         ${row(t.labels.phone, request.customerPhone)} ${row(t.labels.message, request.message)}
         ${row(t.labels.language, t.languages[request.locale])}
-        ${row(t.labels.sentBy, request.submittedBy === 'assistant' ? t.assistant : null)}
+        ${row(
+          t.labels.sentBy,
+          request.submittedBy === 'assistant'
+            ? t.assistant
+            : request.submittedBy === 'operator'
+              ? t.byOperator
+              : null,
+        )}
         ${row(
           t.labels.answerBy,
           open && request.expiresAt !== null

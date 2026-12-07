@@ -61,7 +61,7 @@ export const paymentState = pgEnum('payment_state', ['open', 'paid'])
 /** Languages of form, e-mails and operator pages (see `src/i18n/locale.ts`). */
 export const locale = pgEnum('locale', ['en', 'de'])
 /** Who sent a request, as declared by the sender: a person through the form or an AI assistant. */
-export const submitter = pgEnum('submitter', ['person', 'assistant'])
+export const submitter = pgEnum('submitter', ['person', 'assistant', 'operator'])
 /** Who cancelled a request. */
 export const cancelledBy = pgEnum('cancelled_by', ['customer', 'operator'])
 export const mailStatus = pgEnum('mail_status', ['pending', 'sent', 'failed'])
@@ -113,6 +113,8 @@ export const settings = pgTable('settings', {
   termsUrl: text('terms_url'),
   /** Personal data of requests is removed this many days after the appointment or last status change. */
   retentionDays: integer('retention_days').notNull().default(60),
+  /** Names the current link of the appointments feed; `null` = no feed. Renewing it revokes the old link. */
+  calendarFeedId: text('calendar_feed_id'),
   updatedAt: updatedAt(),
 })
 

@@ -27,6 +27,7 @@ function storedSettings(overrides: Partial<AdminSettings> = {}): AdminSettings {
     requestExpiryHours: 24,
     expiryReminderHours: 4,
     freeCancellationHours: 24,
+    calendarFeedId: null,
     ...overrides,
   }
 }

@@ -15,6 +15,8 @@ export interface AdminSettings {
   requestExpiryHours: number
   expiryReminderHours: number
   freeCancellationHours: number
+  /** Names the current link of the appointments feed; `null` = switched off. */
+  calendarFeedId: string | null
 }
 
 /** A calendar as the operator manages it, with its sync status (A8). */

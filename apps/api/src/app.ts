@@ -10,6 +10,7 @@ import { adminRoute } from './routes/admin'
 import { configRoute } from './routes/config'
 import { customerRoute } from './routes/customer'
 import { assistantGuideRoute, openApiRoute } from './routes/docs'
+import { feedRoute } from './routes/feed'
 import { requestsRoute } from './routes/requests'
 import type { RequestsRouteOptions } from './routes/requests'
 import { slotsRoute } from './routes/slots'
@@ -45,6 +46,8 @@ export function createApp(options: AppOptions) {
   app.route('/r', customerRoute(options))
   // Settings for the operator, behind a login link sent to her own address.
   if (options.admin) {
+    // Her appointments as a calendar to subscribe to; the address is switched on in the settings.
+    app.route('/feed', feedRoute({ ...options, admin: options.admin.repository }))
     app.route(
       '/admin',
       adminRoute({

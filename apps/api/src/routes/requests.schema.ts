@@ -13,6 +13,11 @@ const singleLine = (max: number) =>
     .max(max)
     .regex(/^\P{Cc}*$/u, 'must not contain control characters')
 
+/** Contact fields; the same rules apply when the operator enters them for a customer. */
+export const nameField = singleLine(120).pipe(z.string().min(2, 'name is required'))
+export const emailField = singleLine(254).pipe(z.string().email('invalid e-mail address'))
+export const phoneField = singleLine(30).pipe(z.string().regex(PHONE, 'invalid phone number'))
+
 /** Body of `POST /v1/requests` (Pflichtenheft K1–K7). */
 export const requestBodySchema = z.object({
   location: z.string().regex(slug, 'invalid location'),
@@ -24,9 +29,9 @@ export const requestBodySchema = z.object({
     .regex(DATE_TIME_WITH_OFFSET, 'start must be an ISO date-time with offset')
     .transform((value) => Date.parse(value))
     .refine((value) => !Number.isNaN(value), 'start is not a valid date-time'),
-  name: singleLine(120).pipe(z.string().min(2, 'name is required')),
-  email: singleLine(254).pipe(z.string().email('invalid e-mail address')),
-  phone: singleLine(30).pipe(z.string().regex(PHONE, 'invalid phone number')),
+  name: nameField,
+  email: emailField,
+  phone: phoneField,
   message: z.string().trim().max(2000).optional(),
   /** Language of the form; the customer's e-mails are written in it. Unknown → English. */
   locale: z.string().max(20).optional(),

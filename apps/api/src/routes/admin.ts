@@ -34,6 +34,7 @@ import type { Payments } from '../payment/payments'
 import type { PaymentSettingsStore } from '../payment/settings'
 import type { RequestsRepository } from '../requests/repository'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
+import { bookingRoutes } from './admin-booking'
 import { catalogRoutes, catalogTitles } from './admin-catalog'
 import { requestsOverviewRoutes, requestsTitle } from './admin-requests'
 import { layout, respond, selectInput, textInput } from './pages'
@@ -45,6 +46,10 @@ export interface AdminRouteOptions {
   admin: AdminRepository
   catalog: CatalogRepository
   requests: RequestsRepository
+  /** Request numbers for appointments the operator books herself. */
+  generateReference: () => string
+  /** Called after she booked one, so that the confirmation goes out at once. */
+  onMailQueued?: () => void
   /** Asked whether payment is set up, for the overview. */
   payment: Payments
   /** The payment part's own settings, edited in the payment section of the settings page. */
@@ -936,6 +941,20 @@ export function adminRoute(options: AdminRouteOptions) {
       ...options,
       load,
       page: (c, locale, title, body) => respond(c, frame(TEXTS[locale], locale, title, body)),
+    }),
+  )
+  app.route(
+    '/',
+    bookingRoutes({
+      service: options,
+      tenantSlug: options.tenantSlug,
+      mail: options.mail,
+      linkSecret: options.linkSecret,
+      onMailQueued: options.onMailQueued,
+      load,
+      page: (c, locale, title, body, status) =>
+        respond(c, frame(TEXTS[locale], locale, title, body), status),
+      formValues,
     }),
   )
   // How many confirmed appointments still lie ahead in a studio or room (warning before removal).

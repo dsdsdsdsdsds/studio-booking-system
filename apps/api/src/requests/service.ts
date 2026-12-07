@@ -265,6 +265,103 @@ export async function confirmRequest(
   throw new RequestError('not_open', 'The request is no longer open')
 }
 
+export interface BookForCustomerInput {
+  tenantSlug: string
+  /** Location slug. */
+  location: string
+  /** Offer slug; may be an offer the form does not show. */
+  offer: string
+  start: EpochMs
+  /** Studio and room the operator saw free when she chose the time. */
+  studioId: string
+  roomId: string
+  name: string
+  email: string
+  phone?: string
+  /** Language of the customer's e-mails. */
+  locale: Locale
+  message?: string
+}
+
+/**
+ * The operator books an appointment for a customer herself: it is confirmed at once and the
+ * customer receives the confirmation (with calendar entry, payment details and their link to
+ * cancel) – no acknowledgement, no deadline.
+ *
+ * As with every confirmation, calendars are NOT read again: the operator picks a free time,
+ * books the room in the studio's system and then saves, so the room feed may already show the
+ * room as occupied. Checked at the moment of writing, serialised per tenant: the time lies ahead
+ * and no other confirmed appointment conflicts (travel time included).
+ */
+export async function bookForCustomer(
+  deps: RequestsServiceDeps,
+  input: BookForCustomerInput,
+): Promise<RequestRecord> {
+  const now = deps.now()
+  const config = await loadConfig(deps, input.tenantSlug)
+  const offer = config.offers.find((o) => o.slug === input.offer)
+  const location = config.locations.find((l) => l.slug === input.location && l.status === 'active')
+  const room = location?.studios
+    .find((s) => s.id === input.studioId)
+    ?.rooms.find((r) => r.id === input.roomId)
+  if (!offer || !location || !room || input.start <= now) {
+    throw new RequestError('slot_unavailable', 'This time cannot be booked')
+  }
+  const candidate = {
+    locationId: location.id,
+    start: input.start,
+    end: input.start + offer.durationMinutes * MINUTE,
+  }
+
+  let created: RequestRecord | null = null
+  for (let attempt = 0; attempt < REFERENCE_ATTEMPTS && !created; attempt++) {
+    const result = await deps.requests.createRequest(
+      {
+        tenantId: config.tenantId,
+        reference: deps.generateReference(),
+        locationId: location.id,
+        offerId: offer.id,
+        studioId: input.studioId,
+        roomId: input.roomId,
+        customerName: input.name,
+        customerEmail: input.email,
+        customerPhone: input.phone === undefined || input.phone === '' ? null : input.phone,
+        message: input.message === undefined || input.message === '' ? null : input.message,
+        locale: input.locale,
+        submittedBy: 'operator',
+        startsAt: candidate.start,
+        endsAt: candidate.end,
+        durationMinutes: offer.durationMinutes,
+        expiresAt: null,
+        amountRappen: offer.priceRappen,
+        currency: offer.currency,
+        createdAt: now,
+      },
+      conflictGuard(candidate, now, config.settings),
+      [],
+    )
+    if (result.ok) created = result.request
+    else if (result.reason === 'conflict') {
+      throw new RequestError('conflict', 'Another confirmed appointment is in the way')
+    }
+  }
+  if (!created) throw new Error('Could not generate a unique request reference')
+
+  try {
+    return await confirmRequest(deps, { tenantSlug: input.tenantSlug, requestId: created.id })
+  } catch (error) {
+    // Another confirmation slipped in between: the customer never heard of this entry, so it
+    // is closed without any e-mail.
+    await deps.requests.changeStatus(config.tenantId, created.id, {
+      from: 'requested',
+      to: 'declined',
+      at: deps.now(),
+      note: 'Booking by the operator could not be confirmed',
+    })
+    throw error
+  }
+}
+
 /**
  * Declines a request, optionally with a message to the customer. Also possible while proposals
  * are waiting for the customer's answer: they are withdrawn with it.

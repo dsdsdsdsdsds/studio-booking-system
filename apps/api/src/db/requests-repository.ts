@@ -207,6 +207,21 @@ export class DrizzleRequestsRepository implements RequestsRepository {
     return rows.map(toRecord)
   }
 
+  async listConfirmed(tenantId: string, from: EpochMs): Promise<RequestRecord[]> {
+    const rows = await this.db
+      .select()
+      .from(requests)
+      .where(
+        and(
+          eq(requests.tenantId, tenantId),
+          eq(requests.status, 'confirmed'),
+          gt(requests.endsAt, new Date(from)),
+        ),
+      )
+      .orderBy(asc(requests.startsAt), asc(requests.id))
+    return rows.map(toRecord)
+  }
+
   async findRequest(tenantId: string, id: string): Promise<RequestRecord | null> {
     if (!UUID.test(id)) return null
     const [row] = await this.db

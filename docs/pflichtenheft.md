@@ -1,4 +1,4 @@
-> Quelle: Claude Doc «Pflichtenheft Buchungssystem Studio-Termine» (https://claude.ai/code/artifact/97b94ae3-da1d-4866-905f-ba49fbc919d3), Stand 2026-12-07 (Revision 159); das Doc ist massgeblich.
+> Quelle: Claude Doc «Pflichtenheft Buchungssystem Studio-Termine» (https://claude.ai/code/artifact/97b94ae3-da1d-4866-905f-ba49fbc919d3), Stand 2026-12-07 (Revision 163); das Doc ist massgeblich.
 > Markdown-Export: Das eingebettete Statusmodell-Diagramm in Abschnitt 6 fehlt im Export (nur Platzhalter).
 
 # Pflichtenheft Buchungssystem Studio-Termine
@@ -105,7 +105,7 @@ Jede Anfrage durchläuft ein festes Statusmodell; der Kunde erhält eine Zusage 
 - **Ablauffrist:** Unbearbeitete Anfragen verfallen nach 24 h automatisch; 4 h vorher erhalte ich eine Erinnerung.
 - **Alternative:** Ist das Studio nicht mehr frei, schlage ich 1–3 andere Slots vor; der Kunde nimmt per Link an. Ohne Antwort innert 24 h verfällt der Vorschlag. Die Annahme bestätigt den Termin nicht automatisch: Die Anfrage ist für die neue Zeit wieder offen, ich buche das Studio und bestätige. Solange der Kunde nicht geantwortet hat, kann ich Vorschläge ersetzen oder zurückziehen.
 - **Storno:** Eine bestätigte Buchung kann storniert werden; die Studiobuchung muss ich manuell stornieren (siehe Abschnitt 11).
-- **Geplante Stunden:** Eine Serie ab 6 Stunden à 60 Min. vereinbare ich nach dem Assessment direkt mit dem Kunden, nicht über das Formular. Ich buche die Studios manuell. Im System lassen sich diese Termine noch nicht als bestätigt eintragen; bis dahin sperre ich sie über einen «Blockiert»-Kalender. Bezahlt wird pro Serie per QR-Rechnung oder TWINT.
+- **Geplante Stunden:** Eine Serie ab 6 Stunden à 60 Min. vereinbare ich nach dem Assessment direkt mit dem Kunden, nicht über das Formular. Ich buche die Studios manuell. Jeden Termin erfasse ich danach im System selbst im Namen des Kunden; er ist damit bestätigt, sperrt die Zeit, und der Kunde kann ihn über seinen Link absagen. Bezahlt wird pro Serie per QR-Rechnung oder TWINT.
 
 **Rückzug durch den Kunden:** Der Kunde kann eine offene Anfrage über den Link in seiner Eingangsbestätigung selbst zurückziehen.
 
@@ -130,7 +130,7 @@ Das Formular führt in maximal drei Schritten zur abgeschickten Anfrage und funk
 
 Ich bearbeite eine Anfrage direkt aus der Benachrichtigung heraus, ohne Login in ein separates Backend.
 
-Einstellungen, Kalender, Studios, Angebote und die Übersicht der Anfragen liegen auf eigenen Seiten. Dort melde ich mich ohne Passwort an: mit einem Link, der an meine E-Mail-Adresse geht, 15 Minuten gilt und einmal funktioniert.
+Einstellungen, Kalender, Studios, Angebote und die Übersicht der Anfragen liegen auf eigenen Seiten. Dort melde ich mich ohne Passwort an: mit einem Link, der an meine E-Mail-Adresse geht, 15 Minuten gilt und einmal funktioniert. Dort kann ich auch selbst im Namen eines Kunden einen freien Termin buchen (er ist sofort bestätigt, der Kunde erhält die Zusage) und die Adresse erstellen, unter der ich meine bestätigten Termine als Kalender abonniere.
 
 | Nr. | Anforderung | Priorität |
 | --- | --- | --- |
@@ -297,13 +297,13 @@ Diese Entscheide vom 7. Dezember 2026 weichen vom ursprünglichen Pflichtenheft 
 | Thema | Entscheid | Abschnitt |
 | --- | --- | --- |
 | Offene Anfragen | Blockieren die Zeit nicht; erst die Bestätigung sperrt. Umschaltbar als Einstellung | 5, 6 |
-| Eigener Kalender | Das System schreibt in keinen Kalender, auch nicht in meinen; bestätigte Termine führt es selbst | 6 |
+| Eigener Kalender | Das System schreibt in keinen Kalender, auch nicht in meinen; bestätigte Termine führt es selbst und bietet sie als Kalender an, den ich in meiner Kalender-App abonniere | 6 |
 | Eigene Verfügbarkeit | Wählbar: nur in «Verfügbar»-Fenstern oder immer ausser wenn blockiert | 5 |
 | Mehrsprachigkeit | Pflicht: Englisch als Standard, Deutsch als erste Erweiterung, Du-Form | 7 |
 | KI-Assistenten | Dürfen im Auftrag eines Kunden anfragen; die Anfrage ist als solche gekennzeichnet. Der Spamschutz wird nirgends öffentlich beschrieben | 7, 9 |
 | Rückzug | Der Kunde kann eine offene Anfrage selbst zurückziehen | 6 |
 | Alternative | Die Annahme bestätigt nicht automatisch; ich kann Vorschläge ersetzen oder zurückziehen | 6 |
-| Geplante Stunden | Die Stornofrist von 7 Tagen ist nicht abgebildet; es gilt überall 24 h. Serientermine lassen sich im System noch nicht als bestätigt eintragen; bis dahin sperre ich sie über einen «Blockiert»-Kalender | 11.3 |
+| Geplante Stunden | Die Stornofrist von 7 Tagen ist nicht abgebildet; es gilt überall 24 h. Serientermine erfasse ich einzeln selbst im Namen des Kunden | 11.3 |
 | Aufbewahrung | 60 Tage nach dem Termin; von vergangenen Terminen bleibt nur der Name, bei offener Zahlung erst nach dem Bezahlen; abgelehnte, verfallene und stornierte Anfragen werden anonymisiert | 12 |
 | Rechnung | QR-Rechnung mit MWST, Preise inklusive, sofort fällig (steht in den AGB); Rechnung mit Adresse nur auf Wunsch des Kunden nach der Zusage | 11.2 |
 | Bezahlung und Buchung | Getrennte Teile mit eigener Schnittstelle und eigenen Daten | 11 |

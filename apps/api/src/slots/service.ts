@@ -126,17 +126,27 @@ export async function searchSlots(
   deps: SlotsServiceDeps,
   query: Pick<SlotsQuery, 'tenantSlug' | 'locations' | 'offer'>,
   requestedRange: (context: { now: EpochMs; timezone: string; horizonEnd: EpochMs }) => Interval,
-  options: { excludeRequestId?: string } = {},
+  options: {
+    excludeRequestId?: string
+    /**
+     * The operator books herself: every offer can be chosen, also one the form does not show,
+     * and the lead time does not apply (it only exists to leave her time to confirm).
+     */
+    operator?: boolean
+  } = {},
 ): Promise<SlotSearch> {
   const now = deps.now()
   const config = await deps.repository.loadTenantConfig(query.tenantSlug)
   if (!config) throw new SlotsQueryError('unknown_tenant', `Unknown tenant "${query.tenantSlug}"`)
 
-  const offer = config.offers.find((o) => o.slug === query.offer && o.bookable)
+  const offer = config.offers.find(
+    (o) => o.slug === query.offer && (o.bookable || options.operator === true),
+  )
   if (!offer) throw new SlotsQueryError('unknown_offer', `Unknown offer "${query.offer}"`)
 
   const locations = selectLocations(config, query.locations)
-  const { settings, timezone } = config
+  const { timezone } = config
+  const settings = options.operator ? { ...config.settings, minLeadMinutes: 0 } : config.settings
 
   const horizonEnd = now + settings.horizonDays * DAY
   const requested = requestedRange({ now, timezone, horizonEnd })
