@@ -1,28 +1,37 @@
 import { serve } from '@hono/node-server'
 import { DEFAULT_TIMEZONE } from '@studio-booking/core'
 import { createApp } from './app'
-import { DevFixtureCalendarProvider, UnavailableCalendarProvider } from './calendar/in-memory'
+import { createCalendarProvider } from './calendar/factory'
+import { DrizzleCalendarSyncRepository } from './db/calendar-sync-repository'
 import { createDb } from './db/client'
 import { DrizzleSlotsRepository } from './db/slots-repository'
 import { loadEnv } from './env'
 
 const env = loadEnv()
 const { db } = createDb(env.DATABASE_URL)
+const now = () => Date.now()
 
-// Google Calendar / iCal providers follow later. Until then: fixture data for development,
-// otherwise every feed is unreachable and no slots are offered.
-const calendar =
-  env.CALENDAR_PROVIDER === 'fixture'
-    ? new DevFixtureCalendarProvider(DEFAULT_TIMEZONE)
-    : new UnavailableCalendarProvider()
-if (env.CALENDAR_PROVIDER === 'fixture') {
-  console.warn('CALENDAR_PROVIDER=fixture: serving made-up availability, for development only.')
-}
+const calendar = createCalendarProvider(
+  {
+    mode: env.CALENDAR_PROVIDER,
+    googleServiceAccountEmail: env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
+    googleServiceAccountPrivateKey: env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY,
+    cacheTtlSeconds: env.CALENDAR_CACHE_TTL_SECONDS,
+    fetchTimeoutMs: env.CALENDAR_FETCH_TIMEOUT_MS,
+  },
+  {
+    fetch: (url, init) => fetch(url, init),
+    now,
+    timezone: DEFAULT_TIMEZONE,
+    syncRecorder: new DrizzleCalendarSyncRepository(db),
+    warn: (message) => console.warn(message),
+  },
+)
 
 const app = createApp({
   repository: new DrizzleSlotsRepository(db),
   calendar,
-  now: () => Date.now(),
+  now,
   tenantSlug: env.TENANT_SLUG,
   corsOrigins: env.CORS_ORIGINS,
 })
