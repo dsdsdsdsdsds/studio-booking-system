@@ -1,0 +1,24 @@
+{
+  "kind": "calendar#events",
+  "timeZone": "Europe/Zurich",
+  "nextPageToken": "page-2-token",
+  "items": [
+    {
+      "status": "confirmed",
+      "start": { "dateTime": "2026-12-09T09:00:00+01:00", "timeZone": "Europe/Zurich" },
+      "end": { "dateTime": "2026-12-09T10:00:00+01:00", "timeZone": "Europe/Zurich" }
+    },
+    {
+      "status": "confirmed",
+      "transparency": "transparent",
+      "start": { "dateTime": "2026-12-09T11:00:00+01:00" },
+      "end": { "dateTime": "2026-12-09T12:00:00+01:00" }
+    },
+    { "status": "cancelled" },
+    {
+      "status": "tentative",
+      "start": { "dateTime": "2026-12-09T12:00:00Z" },
+      "end": { "dateTime": "2026-12-09T13:00:00Z" }
+    }
+  ]
+}
