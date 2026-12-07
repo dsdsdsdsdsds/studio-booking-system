@@ -173,14 +173,15 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Beschreibung hält, sendet das versteckte Feld ohnehin nicht.
     - **Schwäche des Spamschutzes:** Das versteckte Feld hält nur einfache Bots auf, die blind
       alle Felder ausfüllen. Wer die API direkt anspricht, umgeht es – mit oder ohne Anleitung.
-      Wirksam bleiben Rate-Limit und die manuelle Bestätigung. Im Formular ist das Feld mit
-      «Leave this field empty» beschriftet, damit ein Assistent, der den Seitencode liest, nicht
-      hineinfällt; das verrät es auch einem Bot, der Beschriftungen auswertet. Offen: so lassen
-      oder neutral beschriften?
-    - **Missbrauch der Eingangsbestätigung:** Jede Anfrage löst eine E-Mail an die angegebene
-      Adresse aus. Jemand kann so fremden Adressen unerwünschte E-Mails schicken lassen (höchstens
-      5 pro 10 Minuten je Absender). Offen: stärkerer Schutz vor dem Start (z. B. unsichtbare
-      Prüfung wie Cloudflare Turnstile, oder Bestätigungslink, bevor die Anfrage zählt)?
+      Wirksam bleiben Rate-Limit und die manuelle Bestätigung.
+    - **Beschriftung des versteckten Felds:** entschieden (2026-12-07), bleibt «Leave this field
+      empty». Lieber verrät es sich einem Bot, als dass eine echte Anfrage eines Assistenten
+      stillschweigend verworfen wird.
+    - **Stärkerer Schutz:** entschieden (2026-12-07), der Lean Start beginnt ohne. Bekanntes
+      Risiko: Jede Anfrage löst eine E-Mail an die angegebene Adresse aus, jemand kann so
+      fremden Adressen unerwünschte E-Mails schicken lassen (höchstens 5 pro 10 Minuten je
+      Absender). Nachrüsten, sobald Spam auftritt: unsichtbare Prüfung (z. B. Cloudflare
+      Turnstile) oder Bestätigungslink, bevor die Anfrage zählt.
     - Die Einwilligung gibt der Assistent im Namen des Kunden; prüfen lässt sich das nicht.
     - Mit einem echten Assistenten ist das noch nicht ausprobiert.
 
