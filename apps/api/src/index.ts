@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { serve } from '@hono/node-server'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { DEFAULT_TIMEZONE } from '@studio-booking/core'
@@ -5,9 +6,13 @@ import { createApp } from './app'
 import { createCalendarProvider } from './calendar/factory'
 import { DrizzleCalendarSyncRepository } from './db/calendar-sync-repository'
 import { createDb } from './db/client'
+import { DrizzleMailOutbox } from './db/mail-outbox'
 import { DrizzleRequestsRepository } from './db/requests-repository'
 import { DrizzleSlotsRepository } from './db/slots-repository'
 import { loadEnv } from './env'
+import { createMailPump } from './mail/delivery'
+import { LogMailer } from './mail/mailer'
+import { SmtpMailer } from './mail/smtp'
 import { generateReference } from './requests/reference'
 import { applyRetention, expireRequests } from './requests/service'
 
@@ -40,9 +45,49 @@ const services = {
   generateReference,
 }
 
+if (env.MAIL_TRANSPORT !== 'smtp') {
+  console.warn('MAIL_TRANSPORT=log: e-mails are only printed here, nobody is notified.')
+}
+if (!env.LINK_SIGNING_SECRET) {
+  console.warn('LINK_SIGNING_SECRET is not set: links in e-mails stop working after a restart.')
+}
+const mail = {
+  operatorEmail: env.OPERATOR_EMAIL ?? 'operator@localhost',
+  publicApiUrl: env.PUBLIC_API_URL ?? `http://localhost:${env.PORT}`,
+  bookingPageUrl: env.BOOKING_PAGE_URL,
+}
+const linkSecret = env.LINK_SIGNING_SECRET ?? randomBytes(32).toString('hex')
+const mailPump = createMailPump(
+  {
+    ...services,
+    outbox: new DrizzleMailOutbox(db),
+    mailer:
+      env.MAIL_TRANSPORT === 'smtp' && env.SMTP_URL && env.MAIL_FROM
+        ? new SmtpMailer({ url: env.SMTP_URL, from: env.MAIL_FROM })
+        : new LogMailer((line) => console.log(line)),
+    mail,
+    linkSecret,
+  },
+  env.TENANT_SLUG,
+  (result) => {
+    // Counts only: never addresses or texts.
+    if (result === 'error') console.error('E-mail delivery run failed.')
+    else if (result.retrying + result.dropped > 0) {
+      console.warn(
+        `E-mail delivery: ${result.sent} sent, ${result.retrying} to retry, ${result.dropped} given up.`,
+      )
+    }
+  },
+)
+// Retries and anything a kick missed.
+setInterval(() => mailPump.kick(), 60_000).unref()
+
 const clientIpHeader = env.CLIENT_IP_HEADER?.toLowerCase()
 const app = createApp({
   ...services,
+  mail,
+  linkSecret,
+  onMailQueued: () => mailPump.kick(),
   tenantSlug: env.TENANT_SLUG,
   corsOrigins: env.CORS_ORIGINS,
   clientKey: (c) => {
@@ -57,7 +102,10 @@ const EXPIRY_CHECK_MS = 5 * 60_000
 setInterval(() => {
   expireRequests(services, env.TENANT_SLUG).then(
     (expired) => {
-      if (expired.length > 0) console.log(`Expired ${expired.length} unanswered request(s).`)
+      if (expired.length > 0) {
+        console.log(`Expired ${expired.length} unanswered request(s).`)
+        mailPump.kick()
+      }
     },
     () => console.error('Could not expire unanswered requests.'),
   )

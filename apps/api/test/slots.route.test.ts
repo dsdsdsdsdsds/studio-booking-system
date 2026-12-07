@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
-import { requestDeps } from './requests.fixtures'
+import { LINK_SECRET, MAIL_SETTINGS, requestDeps } from './requests.fixtures'
 
 const app = () =>
   createApp({
     ...requestDeps().deps,
+    mail: MAIL_SETTINGS,
+    linkSecret: LINK_SECRET,
     tenantSlug: 'default',
     corsOrigins: ['https://example.test'],
   })

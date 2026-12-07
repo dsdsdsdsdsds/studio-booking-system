@@ -1,11 +1,13 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { actionsRoute } from './routes/actions'
+import type { ActionsRouteOptions } from './routes/actions'
 import { requestsRoute } from './routes/requests'
 import type { RequestsRouteOptions } from './routes/requests'
 import { slotsRoute } from './routes/slots'
 import type { SlotsRouteOptions } from './routes/slots'
 
-export interface AppOptions extends SlotsRouteOptions, RequestsRouteOptions {
+export interface AppOptions extends SlotsRouteOptions, RequestsRouteOptions, ActionsRouteOptions {
   /** Origins allowed to call the API from the browser (the statically generated website). */
   corsOrigins?: string[]
 }
@@ -18,6 +20,8 @@ export function createApp(options: AppOptions) {
   app.get('/health', (c) => c.json({ status: 'ok' }))
   app.route('/v1/slots', slotsRoute(options))
   app.route('/v1/requests', requestsRoute(options))
+  // Pages behind the operator's signed links; deliberately outside /v1 and without CORS.
+  app.route('/a', actionsRoute(options))
 
   app.onError((error, c) => {
     console.error(error)

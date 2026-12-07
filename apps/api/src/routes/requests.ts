@@ -14,6 +14,8 @@ export interface RequestsRouteOptions extends RequestsServiceDeps {
   rateLimit?: RateLimitOptions
   /** Identifies the client for the rate limit (normally its IP address). */
   clientKey?: (c: Context) => string
+  /** Called after a request was stored, so that its e-mails go out right away. */
+  onMailQueued?: () => void
 }
 
 const DEFAULT_RATE_LIMIT: RateLimitOptions = { limit: 5, windowMs: 10 * 60_000 }
@@ -79,6 +81,7 @@ export function requestsRoute(options: RequestsRouteOptions) {
           ...(body.message !== undefined ? { message: body.message } : {}),
         })
         const { created, ...publicReceipt } = receipt
+        if (created) options.onMailQueued?.()
         return c.json(publicReceipt, created ? 201 : 200)
       } catch (cause) {
         if (cause instanceof RequestError && cause.code === 'slot_unavailable') {

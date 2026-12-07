@@ -13,7 +13,7 @@ function optionalNumber(schema: z.ZodNumber, fallback: number) {
   )
 }
 
-const envSchema = z.object({
+const envObject = z.object({
   DATABASE_URL: z.string().min(1),
   PORT: z.coerce.number().int().positive().default(3000),
   TENANT_SLUG: z.string().min(1).default('default'),
@@ -42,11 +42,53 @@ const envSchema = z.object({
    * trusted proxy: otherwise clients can forge the header and evade the rate limit.
    */
   CLIENT_IP_HEADER: optionalSecret,
+  /**
+   * `smtp` = send e-mails through `SMTP_URL`; anything else = `log`: e-mails are only printed to
+   * the console (development).
+   */
+  MAIL_TRANSPORT: z
+    .string()
+    .default('log')
+    .transform((value): 'log' | 'smtp' => (value === 'smtp' ? 'smtp' : 'log')),
+  /** e.g. `smtps://user:password@smtp.example.com:465` */
+  SMTP_URL: optionalSecret,
+  /** Sender of all e-mails, e.g. `Studio <termine@example.com>`. */
+  MAIL_FROM: optionalSecret,
+  /** Where notifications about new requests are sent. */
+  OPERATOR_EMAIL: optionalSecret.pipe(z.string().email().optional()),
+  /** Public base URL of this API; the operator's links point here. */
+  PUBLIC_API_URL: optionalSecret.pipe(z.string().url().optional()),
+  /** Page with the request form, linked in refusals (optional). */
+  BOOKING_PAGE_URL: optionalSecret.pipe(z.string().url().optional()),
+  /** Secret that signs the operator's links; at least 32 characters. */
+  LINK_SIGNING_SECRET: optionalSecret.pipe(z.string().min(32).optional()),
   GOOGLE_SERVICE_ACCOUNT_EMAIL: optionalSecret,
   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: optionalSecret,
   // Far below the maximum feed age of 1 h, so that a cached feed never looks stale by itself.
   CALENDAR_CACHE_TTL_SECONDS: optionalNumber(z.number().int().min(0).max(900), 120),
   CALENDAR_FETCH_TIMEOUT_MS: optionalNumber(z.number().int().min(100).max(60_000), 10_000),
+})
+
+const REQUIRED_FOR_SMTP = [
+  'SMTP_URL',
+  'MAIL_FROM',
+  'OPERATOR_EMAIL',
+  'PUBLIC_API_URL',
+  'LINK_SIGNING_SECRET',
+] as const
+
+// Real e-mails without sender, recipient or link secret would fail silently later: refuse to start.
+const envSchema = envObject.superRefine((env, context) => {
+  if (env.MAIL_TRANSPORT !== 'smtp') return
+  for (const name of REQUIRED_FOR_SMTP) {
+    if (env[name] === undefined) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [name],
+        message: `${name} is required with MAIL_TRANSPORT=smtp`,
+      })
+    }
+  }
 })
 
 export type Env = z.infer<typeof envSchema>

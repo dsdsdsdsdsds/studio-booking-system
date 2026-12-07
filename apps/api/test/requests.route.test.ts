@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
 import type { AppOptions } from '../src/app'
-import { requestDeps } from './requests.fixtures'
+import { LINK_SECRET, MAIL_SETTINGS, requestDeps } from './requests.fixtures'
 
 const validBody = {
   location: 'zug',
@@ -18,6 +18,8 @@ function setup(options: Partial<AppOptions> = {}) {
   const context = requestDeps()
   const app = createApp({
     ...context.deps,
+    mail: MAIL_SETTINGS,
+    linkSecret: LINK_SECRET,
     tenantSlug: 'default',
     corsOrigins: ['https://example.test'],
     ...options,
