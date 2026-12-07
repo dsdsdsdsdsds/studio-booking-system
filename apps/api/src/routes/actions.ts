@@ -74,6 +74,8 @@ interface PageTexts {
   decline: string
   markPaid: string
   proposeLink: string
+  proposeAgain: string
+  withdrawProposals: string
   proposeTitle: string
   proposeHint: string
   proposeMessage: string
@@ -151,6 +153,8 @@ const TEXTS: Record<Locale, PageTexts> = {
     decline: 'Decline',
     markPaid: 'Mark as paid',
     proposeLink: 'Propose other times instead',
+    proposeAgain: 'Replace the proposals with other times',
+    withdrawProposals: 'Withdraw proposals and decline',
     proposeTitle: 'Propose other times',
     proposeHint:
       'Choose one to three times that are free right now. The customer gets them by e-mail and picks one; the requested time is then off the table.',
@@ -228,6 +232,8 @@ const TEXTS: Record<Locale, PageTexts> = {
     decline: 'Ablehnen',
     markPaid: 'Als bezahlt markieren',
     proposeLink: 'Stattdessen andere Zeiten vorschlagen',
+    proposeAgain: 'Vorschläge durch andere Zeiten ersetzen',
+    withdrawProposals: 'Vorschläge zurückziehen und ablehnen',
     proposeTitle: 'Andere Zeiten vorschlagen',
     proposeHint:
       'Wähle eine bis drei Zeiten, die jetzt frei sind. Der Kunde erhält sie per E-Mail und wählt eine aus; die angefragte Zeit ist damit vom Tisch.',
@@ -263,6 +269,10 @@ function managePage(
   const open = request.status === 'requested'
   const overdue =
     open && ((request.expiresAt !== null && request.expiresAt <= now) || request.startsAt <= now)
+  // Proposals wait for the customer: they can still be replaced or withdrawn.
+  const proposed =
+    request.status === 'alternative_proposed' &&
+    (request.expiresAt === null || request.expiresAt > now)
   const owed =
     request.status === 'confirmed' || (request.status === 'cancelled' && request.cancellationFee)
   const awaitingPayment = owed && request.paymentStatus === 'open'
@@ -359,6 +369,17 @@ function managePage(
           : ''
       }
       ${open && !overdue ? html`<p><a href="${base}/alternatives">${t.proposeLink}</a></p>` : ''}
+      ${
+        proposed
+          ? html`<p><a href="${base}/alternatives">${t.proposeAgain}</a></p>
+              <form method="post">
+                <input type="hidden" name="action" value="decline" />
+                <label for="message">${t.declineLabel}</label>
+                <textarea id="message" name="message" rows="3" maxlength="1000"></textarea>
+                <button type="submit" class="secondary">${t.withdrawProposals}</button>
+              </form>`
+          : ''
+      }
       ${cancellable ? cancelForm : ''}
       ${
         awaitingPayment
@@ -429,10 +450,10 @@ export function actionsRoute(options: ActionsRouteOptions) {
       const t = TEXTS[locale]
       const { request } = context
       const base = new URL(c.req.url).pathname.replace(/\/alternatives$/, '')
+      const inTime = request.expiresAt === null || request.expiresAt > options.now()
       const answerable =
-        request.status === 'requested' &&
-        (request.expiresAt === null || request.expiresAt > options.now()) &&
-        request.startsAt > options.now()
+        (request.status === 'requested' && inTime && request.startsAt > options.now()) ||
+        (request.status === 'alternative_proposed' && inTime)
       if (!answerable) return c.redirect(`${base}?failed=not_open`, 303)
 
       let week: Awaited<ReturnType<typeof weekOfSlots>>

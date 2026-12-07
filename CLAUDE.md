@@ -65,6 +65,8 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
     berechnet; nur ein jetzt angebotener Slot ist anfragbar), `confirmRequest`, `declineRequest`,
     `expireRequests`, `proposeAlternatives` / `acceptAlternative` (1–3 jetzt anfragbare Zeiten;
     Annahme macht die Anfrage für die neue Zeit wieder `requested`, bestätigt also nicht),
+    solange Vorschläge offen sind, kann die Betreiberin sie ersetzen (`proposeAlternatives`) oder
+    zurückziehen (`declineRequest`),
     `cancelRequest` (Kunde: kostenlos bis `free_cancellation_hours` vorher, danach bleibt der
     Betrag geschuldet; Betreiberin: immer kostenlos). `repository.ts`: `RequestsRepository` mit `ConflictGuard` – die
     Konfliktprüfung (`isFreeOfCommitments` aus dem Core) läuft in derselben Transaktion wie der
@@ -246,7 +248,7 @@ Kalender.
 - Noch nicht gebaut: Zahlungsinformationen/QR-Rechnung in
   der Zusage, Erinnerung vor Ablauf (A6), Meldung bei Sync- oder Versandfehlern, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert), Oberfläche für Einstellungen.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 270, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 273, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

@@ -245,16 +245,25 @@ export async function confirmRequest(
   throw new RequestError('not_open', 'The request is no longer open')
 }
 
-/** Declines an open request, optionally with a reason for the log. */
+/**
+ * Declines a request, optionally with a message to the customer. Also possible while proposals
+ * are waiting for the customer's answer: they are withdrawn with it.
+ */
 export async function declineRequest(
   deps: RequestsServiceDeps,
   input: { tenantSlug: string; requestId: string; reason?: string },
 ): Promise<RequestRecord> {
   const config = await loadConfig(deps, input.tenantSlug)
+  const request = await deps.requests.findRequest(config.tenantId, input.requestId)
+  if (!request) throw new RequestError('not_found', 'Unknown request')
+  if (request.status !== 'requested' && request.status !== 'alternative_proposed') {
+    throw new RequestError('not_open', `The request is already ${request.status}`)
+  }
   const result = await deps.requests.changeStatus(config.tenantId, input.requestId, {
-    from: 'requested',
+    from: request.status,
     to: 'declined',
     at: deps.now(),
+    proposals: [],
     ...(input.reason ? { note: input.reason } : {}),
     notify: ['request_declined_customer'],
   })
@@ -309,7 +318,8 @@ function assertAnswerable(request: RequestRecord, now: EpochMs): void {
 /**
  * Instead of confirming or declining, the operator proposes one to three other times. They
  * must be requestable right now. The customer then has `requestExpiryHours` to accept one
- * through their link; the originally requested time is off the table.
+ * through their link; the originally requested time is off the table. Proposing again while
+ * the customer has not answered replaces the earlier proposals and restarts the deadline.
  */
 export async function proposeAlternatives(
   deps: RequestsServiceDeps,
@@ -326,10 +336,19 @@ export async function proposeAlternatives(
   const config = await loadConfig(deps, input.tenantSlug)
   const request = await deps.requests.findRequest(config.tenantId, input.requestId)
   if (!request) throw new RequestError('not_found', 'Unknown request')
-  if (request.status !== 'requested') {
+  // Proposals that are still waiting for the customer may be replaced by new ones.
+  const replacing = request.status === 'alternative_proposed'
+  if (request.status !== 'requested' && !replacing) {
     throw new RequestError('not_open', `The request is already ${request.status}`)
   }
-  assertAnswerable(request, now)
+  if (replacing) {
+    // The originally requested time no longer matters, only the customer's deadline.
+    if (request.expiresAt !== null && request.expiresAt <= now) {
+      throw new RequestError('expired', 'The proposals have expired')
+    }
+  } else {
+    assertAnswerable(request, now)
+  }
 
   const distinct = new Set(input.choices.map((c) => `${c.location}|${c.start}`))
   if (
@@ -361,7 +380,7 @@ export async function proposeAlternatives(
   }
 
   const result = await deps.requests.changeStatus(config.tenantId, request.id, {
-    from: 'requested',
+    from: request.status,
     to: 'alternative_proposed',
     at: now,
     proposals,

@@ -9,6 +9,7 @@ import {
   cancelRequest,
   cancellationTerms,
   confirmRequest,
+  declineRequest,
   expireRequests,
   markRequestPaid,
   proposeAlternatives,
@@ -149,6 +150,67 @@ describe('proposeAlternatives', () => {
       '15:30',
       '16:00',
     ])
+  })
+})
+
+describe('withdrawing or replacing proposals', () => {
+  async function proposed() {
+    const context = requestDeps({ feeds: wideFeeds() })
+    await submitRequest(context.deps, anna())
+    await proposeAlternatives(context.deps, { ...input, choices })
+    return context
+  }
+
+  it('lets the operator decline while the customer has not answered', async () => {
+    const { deps, requests, mailDeps, mailer, customer } = await (async () => {
+      const context = await proposed()
+      return { ...context, customer: 'proposal-1' }
+    })()
+    const declined = await declineRequest(deps, { ...input, reason: 'Leider doch nicht möglich.' })
+    expect(declined.status).toBe('declined')
+    expect(await requests.listProposals('tenant-1', 'request-1')).toEqual([])
+    expect(requests.events.at(-1)).toMatchObject({
+      fromStatus: 'alternative_proposed',
+      toStatus: 'declined',
+    })
+    // The customer can no longer accept, and is told why.
+    expect(await errorCode(acceptAlternative(deps, { ...input, proposalId: customer }))).toBe(
+      'not_open',
+    )
+    await deliverMail(mailDeps, 'default')
+    expect(mailer.sent.at(-1)?.text).toContain('Leider doch nicht möglich.')
+  })
+
+  it("replaces earlier proposals and restarts the customer's deadline", async () => {
+    const { deps, requests, clock } = await proposed()
+    clock.now = NOW + 30 * MINUTE
+    const request = await proposeAlternatives(deps, {
+      ...input,
+      choices: [{ location: 'zug', start: wed(16) }],
+    })
+    expect(request).toMatchObject({
+      status: 'alternative_proposed',
+      expiresAt: NOW + 30 * MINUTE + 24 * HOUR,
+    })
+    expect((await requests.listProposals('tenant-1', 'request-1')).map((p) => p.startsAt)).toEqual([
+      wed(16),
+    ])
+    // The earlier proposals are gone for the customer too.
+    expect(await errorCode(acceptAlternative(deps, { ...input, proposalId: 'proposal-1' }))).toBe(
+      'not_found',
+    )
+  })
+
+  it('is no longer possible once the proposals have expired or were accepted', async () => {
+    const { deps, clock } = await proposed()
+    const again = () => errorCode(proposeAlternatives(deps, { ...input, choices }))
+    clock.now = NOW + 24 * HOUR
+    expect(await again()).toBe('expired')
+    clock.now = NOW
+    await acceptAlternative(deps, { ...input, proposalId: 'proposal-1' })
+    await confirmRequest(deps, input)
+    expect(await again()).toBe('not_open')
+    expect(await errorCode(declineRequest(deps, input))).toBe('not_open')
   })
 })
 
@@ -618,10 +680,27 @@ describe('pages for alternatives and cancellations', () => {
     expect(after).toContain('Alternative vorgeschlagen')
     expect(after).toContain('Mittwoch, 9. Dezember 2026, 14:00–15:00 Uhr')
     expect(after).not.toContain('value="confirm"')
-    // Proposing again is not possible while the customer has not answered.
-    expect(
-      (await post(`${operator}/alternatives`, slot('zug', wed(15)))).headers.get('location'),
-    ).toBe(`${operator}?failed=not_open`)
+    // While the customer has not answered, she can replace the proposals …
+    expect(after).toContain('Vorschläge durch andere Zeiten ersetzen')
+    expect(after).toContain('Vorschläge zurückziehen und ablehnen')
+    const replaced = await post(`${operator}/alternatives`, slot('zug', wed(15)))
+    expect(replaced.headers.get('location')).toBe(`${operator}?done=proposed`)
+    expect((await requests.listProposals('tenant-1', 'request-1')).map((p) => p.startsAt)).toEqual([
+      wed(15),
+    ])
+    expect(requests.outbox.filter((m) => m.kind === 'alternative_proposed_customer')).toHaveLength(
+      2,
+    )
+
+    // … or withdraw them and decline.
+    const withdrawn = await post(
+      operator,
+      `action=decline&message=${encodeURIComponent('Doch nicht.')}`,
+    )
+    expect(withdrawn.headers.get('location')).toBe(`${operator}?done=declined`)
+    expect(requests.requests[0]?.status).toBe('declined')
+    expect(await requests.listProposals('tenant-1', 'request-1')).toEqual([])
+    expect(requests.outbox.at(-1)?.kind).toBe('request_declined_customer')
   })
 
   it('lets the customer choose a proposed time through their link', async () => {

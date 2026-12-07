@@ -184,24 +184,23 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     - Die Einwilligung gibt der Assistent im Namen des Kunden; prüfen lässt sich das nicht.
     - Mit einem echten Assistenten ist das noch nicht ausprobiert.
 
-31. **Alternativen und Storno – bitte bestätigen:**
-    - **Annahme einer Alternative bestätigt nicht automatisch.** Nimmt der Kunde einen Vorschlag
-      an, ist die Anfrage für diese Zeit wieder offen: Die Betreiberin bucht das Studio und
-      bestätigt wie gewohnt. Grund: Eine Zusage geht erst raus, wenn der Raum gebucht ist. Ist
-      das so gewünscht, oder soll die Annahme direkt als Zusage gelten?
-    - **Kunde kann eine offene Anfrage zurückziehen** (Link in der Eingangsbestätigung). Das
-      steht so nicht im Pflichtenheft.
-    - **Stornofrist:** 24 h vor dem Termin (`settings.free_cancellation_hours`), wie in Abschnitt
-      11.3 für Assessment und Einzelstunde. «Geplante Stunden» (Serie, 7 Tage) sind nicht
-      abgebildet.
+31. **Alternativen und Storno – Entscheide vom 2026-12-07:**
+    - **Annahme einer Alternative bestätigt nicht automatisch** – bleibt so. Nimmt der Kunde
+      einen Vorschlag an, ist die Anfrage für diese Zeit wieder offen: Die Betreiberin bucht das
+      Studio und bestätigt wie gewohnt.
+    - **«Geplante Stunden»** (Serie, Stornofrist 7 Tage) sind nicht abgebildet – so vermerkt.
+      Es gilt überall die Frist `settings.free_cancellation_hours` (24 h, Abschnitt 11.3).
+    - **Vorschläge zurückziehen oder ersetzen:** umgesetzt. Solange der Kunde nicht geantwortet
+      hat, kann die Betreiberin die Vorschläge zurückziehen (Anfrage ablehnen, mit Nachricht)
+      oder durch andere Zeiten ersetzen (neue E-Mail, Frist beginnt neu).
+    - Noch zu bestätigen: **Kunde kann eine offene Anfrage zurückziehen** (Link in der
+      Eingangsbestätigung) – steht so nicht im Pflichtenheft.
     - **Geld fliesst nie automatisch:** Bleibt nach später Absage der Betrag geschuldet oder ist
       eine Rückerstattung fällig, steht das in der E-Mail an die Betreiberin und auf ihrer Seite;
       einziehen bzw. zurückzahlen muss sie selbst.
     - **Link des Kunden:** Wer die E-Mail des Kunden hat, kann für ihn annehmen, zurückziehen
       oder absagen – ohne Login. Der Link gilt bis 60 Tage nach der ursprünglich angefragten
       Zeit. Er ist ein anderer als der Link der Betreiberin und öffnet deren Seite nicht.
-    - **Solange Vorschläge beim Kunden liegen**, kann die Betreiberin die Anfrage nicht ändern
-      oder ablehnen; nach 24 h ohne Antwort verfällt sie.
 
 ## Annahmen bei Alternativen und Storno
 
