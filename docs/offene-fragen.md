@@ -9,12 +9,14 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
 
 1. **Öffnungszeiten, Raumnamen, Adressen, Lagebeschreibung, Stundenpreise** von Studio Mojo und
    Studio xoxo fehlen. Der Seed enthält Platzhalter (täglich 07:00–21:00, «Raum 1/2 (Platzhalter)»).
-2. **Eigene Kalender und Standort-Zuordnung:** Richtung entschieden (2026-12-07). Die Betreiberin
-   will mehrere eigene Kalender einspeisen und je Kalender festlegen, ob seine Einträge generell
-   freigeben oder generell blockieren (entspricht `role = own_availability` / `own_blocked`).
-   Eine Zuordnung zu Standorten ist kein Teil des Lean Starts, soll aber möglich bleiben.
-   Noch umzusetzen: Ein freigebender Kalender ohne `location_id` gilt für alle Standorte (heute
-   wird er keinem Standort zugeordnet und ergibt keine Slots). Blockierungen je Standort: später.
+2. **Eigene Kalender und Standort-Zuordnung:** entschieden und umgesetzt (2026-12-07). Die
+   Betreiberin speist mehrere eigene Kalender ein und legt je Kalender fest, ob seine Einträge
+   generell freigeben oder generell blockieren (`role = own_availability` / `own_blocked`). Ein
+   freigebender Kalender ohne `location_id` gilt für alle Standorte; die Zuordnung zu einem
+   Standort bleibt möglich, ist aber kein Teil des Lean Starts. Zusätzlich wählbar:
+   `settings.availability_mode = unless_blocked` («immer verfügbar, ausser wenn blockiert», ohne
+   freigebenden Kalender). Noch offen: Blockierungen nur für einen Standort; Umschalten über eine
+   Oberfläche (heute nur in der DB).
 3. **Status «Alternative vorgeschlagen»:** Blockieren die 1–3 vorgeschlagenen Slots provisorisch,
    bis der Kunde antwortet (24 h)? Dafür fehlt noch eine Tabelle für Vorschläge. Aktuell blockieren
    nur `requested` (bis `expires_at`) und `confirmed`.
@@ -109,6 +111,15 @@ Tests belegt. Grundsatz: Jeder Zweifelsfall führt zu weniger Slots.
 - **Fehlertexte** in `last_sync_error` und im Log enthalten nie den iCal-Link oder die Kalender-ID.
 
 ## Annahmen in der Verfügbarkeitslogik
+
+- **Modus «immer verfügbar, ausser wenn blockiert»** (`unless_blocked`): Anfragbar ist jede Zeit,
+  in der ein Raum frei ist (also innerhalb der Öffnungszeiten), abzüglich Blockierungen, offener
+  Anfragen und bestätigter Termine. «Verfügbar»-Kalender werden in diesem Modus nicht gelesen. Ein
+  veralteter «Blockiert»-Kalender führt weiterhin zu gar keinen Slots.
+- **Ohne Standort-Zuordnung gilt «wer zuerst anfragt»:** Dieselbe Zeit ist an allen Standorten
+  anfragbar; die erste Anfrage sperrt die Zeit am anderen Standort samt Reisezeit-Puffer.
+- **Zu beobachten:** Einträge in «Blockiert»-Kalendern haben keinen Ort und damit keinen
+  Reisezeit-Puffer (vgl. Frage 4); die Reisezeit muss vorerst mitblockiert werden.
 
 - **Vorlauf und Horizont** beziehen sich auf den Slot-Start und sind exakte Zeitspannen: frühester
   Start = jetzt + 24 h, spätester Start = jetzt + 42 Tage (jeweils inklusive), nicht «ab morgen

@@ -77,6 +77,12 @@ Einrichten (durch die Entwicklung):
 - Kontrolle: `last_synced_at` und `last_sync_error` in `calendar_sources` zeigen je Quelle den
   letzten erfolgreichen Abruf bzw. den letzten Fehler; dieselben Fehler stehen im Log der API.
 
+Eigene Kalender: Es können mehrere eingespeist werden; je Kalender ist festgelegt, ob seine
+Einträge freigeben (`own_availability`) oder blockieren (`own_blocked`). Ein freigebender Kalender
+ohne Standort gilt für alle Standorte. Mit `settings.availability_mode = unless_blocked` braucht es
+gar keinen freigebenden Kalender: Dann ist jede Zeit anfragbar, in der ein Raum frei und nichts
+blockiert ist (Standard ist `calendars`; Umschalten vorerst direkt in der Datenbank).
+
 Verhalten: Kalender werden bei einer Slot-Abfrage geladen und 2 Minuten zwischengespeichert
 (`CALENDAR_CACHE_TTL_SECONDS`). Fällt ein Kalender aus, gilt der letzte gelesene Stand noch
 höchstens 1 Stunde; danach zählt der Raum als belegt bzw. die Verfügbarkeit als nicht vorhanden.

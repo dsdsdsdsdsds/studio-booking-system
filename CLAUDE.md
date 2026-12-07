@@ -11,6 +11,10 @@ dort nachführen statt raten.
   in Zug, Kenko in Zürich). Das System **liest** Studio-Kalender nur und schreibt nie hinein.
 - Anfragbar an Standort X = (eigene Verfügbarkeit an X − Blockierungen) ∩ (mindestens ein Raum
   eines Studios an X frei) − offene Anfragen − bestätigte Termine.
+- Eigene Verfügbarkeit: je Mandant wählbar (`settings.availability_mode`). `calendars` (Standard)
+  = nur die Fenster der «Verfügbar»-Kalender; `unless_blocked` = immer, ausser wenn blockiert
+  (die «Verfügbar»-Kalender werden dann nicht gelesen). Ein «Verfügbar»-Kalender ohne
+  `location_id` gilt für alle Standorte; «Blockiert»-Kalender gelten immer für alle.
 - Raum frei = Öffnungszeiten − Belegungen (Feed-Art `busy`) bzw. die Freigabefenster selbst
   (Feed-Art `free`).
 - Reisezeit-Puffer zwischen Standorten (Standard 2 h), kein Auf-/Abbau-Puffer, Vorlauf 24 h,
@@ -128,10 +132,13 @@ Kalender.
 - iCal-Provider, Google-Calendar-Provider (Dienstkonto, nur lesend), `CachingCalendarProvider`
   und `CALENDAR_PROVIDER=live` stehen (Details oben unter «Architektur»). Fehlen bei `live` die
   Google-Zugangsdaten, startet die API mit Warnung; Google-Quellen gelten als unerreichbar.
-- `CalendarSource` trägt neu `tenantId` (für Cache-Schlüssel und Sync-Status). Keine
-  Schemaänderung, keine neue Migration.
-- Core: nur `isValidTimeZone` ergänzt (mit Test), fachlich unverändert.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 58 Tests, api 103).
+- `CalendarSource` trägt neu `tenantId` (für Cache-Schlüssel und Sync-Status).
+- Core: `isValidTimeZone` ergänzt (mit Test); fachlich neu nur der Verfügbarkeitsmodus (unten).
+- Nach Rückmeldung der Betreiberin (gleicher Tag): Verfügbarkeitsmodus `unless_blocked` im Core
+  (mit Tests inkl. Zeitumstellung), Spalte `settings.availability_mode` (Migration
+  `0001_closed_frank_castle.sql`), «Verfügbar»-Kalender ohne Standort gelten für alle Standorte.
+  Umschalten vorerst nur direkt in der DB. Gegen lokales Postgres geprüft.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 66 Tests, api 105).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.
@@ -144,5 +151,6 @@ Kalender.
 - Schemaänderungen: `schema.ts` anpassen, `pnpm db:generate`, neue Migration einchecken.
 
 Nächste Schritte: Test gegen echte Kalender (braucht Dienstkonto, Kalender-IDs, iCal-Links, siehe
-README «Kalender anbinden»), Kalenderquellen erfassen, «Anfrage absenden», E-Mails mit signierten
+README «Kalender anbinden»), Kalenderquellen erfassen, Optionen je Kalender (vorläufige,
+ganztägige, abgelehnte Termine; Frage 15/18), «Anfrage absenden», E-Mails mit signierten
 Links, QR-Rechnung, Deployment. Offene Fragen siehe `docs/offene-fragen.md` (neu: 13–18).
