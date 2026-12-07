@@ -113,7 +113,6 @@ export function tenantConfig(): TenantConfig {
             areaDescription: '5 Gehminuten vom Bahnhof Zug',
             areaDescriptionI18n: { en: '5 minutes on foot from Zug station' },
             openingHours,
-            paymentRoute: 'direct',
             rooms: [
               {
                 id: 'mojo-1',
@@ -149,7 +148,6 @@ export function tenantConfig(): TenantConfig {
             areaDescription: null,
             areaDescriptionI18n: {},
             openingHours,
-            paymentRoute: 'direct',
             rooms: [
               {
                 id: 'xoxo-1',

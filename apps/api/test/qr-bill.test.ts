@@ -38,6 +38,7 @@ const payee = (overrides: Partial<PayeeConfig> = {}): PayeeConfig => ({
 interface Setup {
   config: TenantConfig
   payee: PayeeConfig | null
+  studiosCollecting?: string[]
 }
 const withPayee = (overrides: Partial<PayeeConfig> = {}): Setup => ({
   config: tenantConfig(),
@@ -162,10 +163,7 @@ describe('QR-bill in the confirmation', () => {
   })
 
   it('sends no bill when the studio charges', async () => {
-    const setup = withPayee()
-    for (const location of setup.config.locations) {
-      for (const studio of location.studios) studio.paymentRoute = 'via_studio'
-    }
+    const setup = { ...withPayee(), studiosCollecting: ['mojo', 'xoxo'] }
     const { mail, failures } = await confirmed(setup)
     expect(mail.attachments!.map((a) => a.filename)).toEqual(['termin.ics'])
     expect(mail.text).toContain('Die Bezahlung erfolgt direkt über das Studio.')

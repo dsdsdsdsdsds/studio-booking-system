@@ -11,6 +11,7 @@ import {
   parseCalendar,
   parseGeneral,
   parsePayment,
+  paymentToForm,
   parseRules,
   settingsToForm,
 } from '../admin/forms'
@@ -30,6 +31,7 @@ import { formatDeadline } from '../mail/format'
 import type { Mailer } from '../mail/mailer'
 import type { MailSettings } from '../mail/templates'
 import type { Payments } from '../payment/payments'
+import type { PaymentSettingsStore } from '../payment/settings'
 import type { RequestsRepository } from '../requests/repository'
 import type { SlotsRepository, TenantConfig } from '../slots/repository'
 import { catalogRoutes, catalogTitles } from './admin-catalog'
@@ -45,6 +47,8 @@ export interface AdminRouteOptions {
   requests: RequestsRepository
   /** Asked whether payment is set up, for the overview. */
   payment: Payments
+  /** The payment part's own settings, edited in the payment section of the settings page. */
+  paymentSettings: PaymentSettingsStore
   calendar: CalendarProvider
   /** Sends the login link; it only ever goes to the operator's own address. */
   mailer: Mailer
@@ -156,6 +160,9 @@ const en = {
     vatNumber: 'VAT number',
     vatRatePercent: 'VAT rate in percent (contained in the prices)',
     vatHint: 'Leave both empty if you are not liable for VAT.',
+    collectingTitle: 'Studios that charge their customers themselves',
+    collectingHint:
+      'For appointments in a ticked studio you send no bill and keep no payment status; the confirmation says that payment is made through the studio.',
   },
   calendars: {
     title: 'Calendars',
@@ -308,6 +315,9 @@ const de: typeof en = {
     vatNumber: 'MWST-Nummer',
     vatRatePercent: 'MWST-Satz in Prozent (in den Preisen enthalten)',
     vatHint: 'Beides leer lassen, wenn du nicht MWST-pflichtig bist.',
+    collectingTitle: 'Studios, die dem Kunden selbst verrechnen',
+    collectingHint:
+      'Für Termine in einem angekreuzten Studio verschickst du keine Rechnung und führst keinen Zahlungsstatus; in der Zusage steht, dass über das Studio bezahlt wird.',
   },
   calendars: {
     title: 'Kalender',
@@ -485,6 +495,8 @@ function settingsPage(
   values: FormValues,
   errors: Errors,
   notice: 'saved' | 'failed' | null,
+  /** Studios by ID, for the payment section. */
+  studios: [id: string, label: string][],
 ): Page {
   const field = (name: string, label: string, hint?: string) =>
     textField(t, name, label, values, errors, hint)
@@ -520,7 +532,27 @@ function settingsPage(
       ${field('payeePostalCode', t.payment.payeePostalCode)}
       ${field('payeeCity', t.payment.payeeCity)} ${field('payeeCountry', t.payment.payeeCountry)}
       ${field('vatNumber', t.payment.vatNumber)}
-      ${field('vatRatePercent', t.payment.vatRatePercent, t.payment.vatHint)} ${submit('payment')}
+      ${field('vatRatePercent', t.payment.vatRatePercent, t.payment.vatHint)}
+      ${
+        studios.length > 0
+          ? html`<h3>${t.payment.collectingTitle}</h3>
+              <p class="hint">${t.payment.collectingHint}</p>
+              ${studios.map(
+                ([id, label]) =>
+                  html`<p>
+                    <label
+                      ><input
+                        type="checkbox"
+                        name="collects_${id}"
+                        ${values[`collects_${id}`] ? html`checked` : ''}
+                      />
+                      ${label}</label
+                    >
+                  </p>`,
+              )}`
+          : ''
+      }
+      ${submit('payment')}
     </form>
     <h2>${t.rules.title}</h2>
     <form method="post">
@@ -943,38 +975,72 @@ export function adminRoute(options: AdminRouteOptions) {
     )
   })
 
+  /** Studios with a label that tells them apart: «Zug – Studio Mojo». */
+  const studioLabels = (config: TenantConfig): [string, string][] =>
+    config.locations.flatMap((location) =>
+      location.studios.map((studio): [string, string] => [
+        studio.id,
+        `${location.name} – ${studio.name}`,
+      ]),
+    )
+  /** Everything the settings page shows: the booking part's settings and the payment part's own. */
+  const storedForm = async (
+    config: TenantConfig,
+    settings: AdminSettings,
+  ): Promise<FormValues> => ({
+    ...settingsToForm(settings),
+    ...paymentToForm(await options.paymentSettings.get(config.tenantId)),
+  })
+
   app.get('/settings', async (c) => {
-    const { t, locale, settings } = await load()
+    const { t, locale, config, settings } = await load()
     const notice = c.req.query('saved') ? 'saved' : null
     return respond(
       c,
-      frame(t, locale, t.nav.settings, settingsPage(t, settingsToForm(settings), {}, notice)),
+      frame(
+        t,
+        locale,
+        t.nav.settings,
+        settingsPage(t, await storedForm(config, settings), {}, notice, studioLabels(config)),
+      ),
     )
   })
 
   app.post('/settings', async (c) => {
     const { t, locale, config, settings } = await load()
     const values = await formValues(c)
-    const parsers: Record<string, (v: FormValues) => FormResult<Partial<AdminSettings>>> = {
-      general: parseGeneral,
-      payment: parsePayment,
-      rules: parseRules,
-    }
-    const parse = parsers[values.section ?? '']
-    if (!parse) return redirect(c, '/admin/settings')
-    const result = parse(values)
-    if (!result.ok) {
+    const studios = studioLabels(config)
+    const section = values.section ?? ''
+    const again = async (errors: Errors) => {
       // Shown again with what was typed; the other sections keep their stored values.
-      const shown = { ...settingsToForm(settings), ...values }
-      if (values.section === 'rules' && !values.pendingRequestsBlock) {
-        shown.pendingRequestsBlock = ''
-      }
+      const stored = await storedForm(config, settings)
+      // Boxes that were unticked are simply not sent: do not show the stored ticks instead.
+      const unticked = Object.keys(stored).filter(
+        (name) =>
+          (section === 'payment' && name.startsWith('collects_')) ||
+          (section === 'rules' && name === 'pendingRequestsBlock'),
+      )
+      const shown = { ...stored, ...Object.fromEntries(unticked.map((n) => [n, ''])), ...values }
       return respond(
         c,
-        frame(t, locale, t.nav.settings, settingsPage(t, shown, result.errors, 'failed')),
+        frame(t, locale, t.nav.settings, settingsPage(t, shown, errors, 'failed', studios)),
         422,
       )
     }
+    if (section === 'payment') {
+      // The payment part keeps its own settings.
+      const result = parsePayment(
+        values,
+        studios.map(([id]) => id),
+      )
+      if (!result.ok) return again(result.errors)
+      await options.paymentSettings.save(config.tenantId, result.value, options.now())
+      return redirect(c, '/admin/settings?saved=1')
+    }
+    const parse = section === 'general' ? parseGeneral : section === 'rules' ? parseRules : null
+    if (!parse) return redirect(c, '/admin/settings')
+    const result: FormResult<Partial<AdminSettings>> = parse(values)
+    if (!result.ok) return again(result.errors)
     await options.admin.updateSettings(config.tenantId, result.value, options.now())
     return redirect(c, '/admin/settings?saved=1')
   })

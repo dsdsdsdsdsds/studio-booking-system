@@ -3,6 +3,7 @@ import { cors } from 'hono/cors'
 import type { CatalogRepository } from './admin/catalog'
 import type { AdminRepository } from './admin/repository'
 import type { Mailer } from './mail/mailer'
+import type { PaymentSettingsStore } from './payment/settings'
 import { actionsRoute } from './routes/actions'
 import type { ActionsRouteOptions } from './routes/actions'
 import { adminRoute } from './routes/admin'
@@ -18,7 +19,12 @@ export interface AppOptions extends SlotsRouteOptions, RequestsRouteOptions, Act
   /** Origins allowed to call the API from the browser (the statically generated website). */
   corsOrigins?: string[]
   /** Settings pages for the operator; left out, there are none. */
-  admin?: { repository: AdminRepository; catalog: CatalogRepository; mailer: Mailer }
+  admin?: {
+    repository: AdminRepository
+    catalog: CatalogRepository
+    paymentSettings: PaymentSettingsStore
+    mailer: Mailer
+  }
 }
 
 export function createApp(options: AppOptions) {
@@ -45,6 +51,7 @@ export function createApp(options: AppOptions) {
         ...options,
         admin: options.admin.repository,
         catalog: options.admin.catalog,
+        paymentSettings: options.admin.paymentSettings,
         mailer: options.admin.mailer,
       }),
     )

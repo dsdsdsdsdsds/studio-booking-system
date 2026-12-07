@@ -19,7 +19,6 @@ export interface StudioInput {
   bookingPortalUrl: string | null
   priority: number
   openingHours: OpeningHours[]
-  paymentRoute: StudioConfig['paymentRoute']
 }
 
 export interface RoomInput {

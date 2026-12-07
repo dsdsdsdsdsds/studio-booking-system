@@ -114,9 +114,7 @@ describe('submitRequest', () => {
     await confirmRequest(direct.deps, { tenantSlug: 'default', requestId: 'request-1' })
     expect(direct.claim()).toEqual({ status: 'open', billingAddress: null })
 
-    const config = tenantConfig()
-    config.locations[0]!.studios[0]!.paymentRoute = 'via_studio'
-    const viaStudio = requestDeps({ config })
+    const viaStudio = requestDeps({ studiosCollecting: ['mojo'] })
     await submitRequest(viaStudio.deps, anna())
     await confirmRequest(viaStudio.deps, { tenantSlug: 'default', requestId: 'request-1' })
     expect(viaStudio.claim()).toBeUndefined()
@@ -475,9 +473,7 @@ describe('applyRetention (60 days)', () => {
   })
 
   it('does not wait for a payment the studio collects itself', async () => {
-    const config = tenantConfig()
-    config.locations[0]!.studios[0]!.paymentRoute = 'via_studio'
-    const { deps, clock } = requestDeps({ config })
+    const { deps, clock } = requestDeps({ studiosCollecting: ['mojo'] })
     await submitRequest(deps, anna())
     await confirm(deps, 'request-1')
     clock.now = wed(11) + 60 * DAY

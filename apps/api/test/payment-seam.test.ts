@@ -44,12 +44,8 @@ function paymentLink(overrides: Partial<PaymentMethod> = {}) {
   return { method, asked }
 }
 
-async function confirmed(
-  payment: PaymentMethod,
-  configure?: (c: ReturnType<typeof requestDeps>) => void,
-) {
-  const context = requestDeps({ method: payment })
-  configure?.(context)
+async function confirmed(payment: PaymentMethod, options: { studiosCollecting?: string[] } = {}) {
+  const context = requestDeps({ method: payment, ...options })
   const failures: string[] = []
   const app = createApp({
     ...context.deps,
@@ -102,11 +98,7 @@ describe('payment is exchangeable behind its interface', () => {
 
   it('does not ask the method when the studio charges or nothing is owed any more', async () => {
     const viaStudio = paymentLink()
-    const charged = await confirmed(viaStudio.method, ({ config }) => {
-      for (const location of config.locations) {
-        for (const studio of location.studios) studio.paymentRoute = 'via_studio'
-      }
-    })
+    const charged = await confirmed(viaStudio.method, { studiosCollecting: ['mojo', 'xoxo'] })
     expect(viaStudio.asked).toEqual([])
     expect(charged.confirmation.text).toContain('Die Bezahlung erfolgt direkt über das Studio.')
     expect(await charged.operatorPage()).not.toContain('Provider ID')

@@ -22,8 +22,6 @@ import type { Translations } from '../i18n/locale'
 
 export const locationStatus = pgEnum('location_status', ['active', 'in_preparation'])
 export const bookingSystem = pgEnum('booking_system', ['ptminder', 'kenko', 'other'])
-/** `direct` = customer pays the trainer (default), `via_studio` = studio bills the customer. */
-export const paymentRoute = pgEnum('payment_route', ['direct', 'via_studio'])
 export const calendarSourceRole = pgEnum('calendar_source_role', [
   'room', // occupancy or release windows of a studio room
   'own_availability', // «Verfügbar» calendar of the trainer for one location
@@ -113,20 +111,6 @@ export const settings = pgTable('settings', {
   /** Links shown in the form next to the consent (K6); `null` = no link. */
   privacyUrl: text('privacy_url'),
   termsUrl: text('terms_url'),
-  // Payee of the QR-bill in the confirmation (Pflichtenheft 11.2). Without name, IBAN, postal
-  // code and city no bill is created and the confirmation announces the payment details instead.
-  payeeName: text('payee_name'),
-  /** IBAN or QR-IBAN of a Swiss or Liechtenstein account. */
-  payeeIban: text('payee_iban'),
-  payeeStreet: text('payee_street'),
-  payeeBuildingNumber: text('payee_building_number'),
-  payeePostalCode: text('payee_postal_code'),
-  payeeCity: text('payee_city'),
-  payeeCountry: text('payee_country').notNull().default('CH'),
-  /** VAT number as printed on the bill, e.g. `CHE-123.456.789 MWST`; `null` = not liable. */
-  vatNumber: text('vat_number'),
-  /** VAT rate contained in the prices, in hundredths of a percent (810 = 8.1 %). */
-  vatRateBasisPoints: integer('vat_rate_basis_points'),
   /** Personal data of requests is removed this many days after the appointment or last status change. */
   retentionDays: integer('retention_days').notNull().default(60),
   updatedAt: updatedAt(),
@@ -175,7 +159,6 @@ export const studios = pgTable(
       .$type<OpeningHours[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    paymentRoute: paymentRoute('payment_route').notNull().default('direct'),
     createdAt: createdAt(),
   },
   (t) => [index('studios_tenant_location_idx').on(t.tenantId, t.locationId)],
@@ -398,4 +381,36 @@ export const payments = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('payments_request_key').on(t.requestId)],
+)
+
+/**
+ * Settings of the payment part, one row per tenant: who is paid (payee of the QR-bill, VAT) and
+ * which studios charge their customers themselves. Not read by the booking part.
+ */
+export const paymentSettings = pgTable(
+  'payment_settings',
+  {
+    id: id(),
+    tenantId: tenantId(),
+    // Without name, IBAN, postal code and city no bill is created.
+    payeeName: text('payee_name'),
+    /** IBAN or QR-IBAN of a Swiss or Liechtenstein account. */
+    payeeIban: text('payee_iban'),
+    payeeStreet: text('payee_street'),
+    payeeBuildingNumber: text('payee_building_number'),
+    payeePostalCode: text('payee_postal_code'),
+    payeeCity: text('payee_city'),
+    payeeCountry: text('payee_country').notNull().default('CH'),
+    /** VAT number as printed on the bill, e.g. `CHE-123.456.789 MWST`; `null` = not liable. */
+    vatNumber: text('vat_number'),
+    /** VAT rate contained in the prices, in hundredths of a percent (810 = 8.1 %). */
+    vatRateBasisPoints: integer('vat_rate_basis_points'),
+    /** IDs of studios that bill the customer themselves. */
+    studiosCollecting: jsonb('studios_collecting')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('payment_settings_tenant_key').on(t.tenantId)],
 )

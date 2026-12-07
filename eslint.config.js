@@ -43,7 +43,6 @@ export default tseslint.config(
       'apps/api/src/alerts/**/*.ts',
       'apps/api/src/links/**/*.ts',
       'apps/api/src/routes/{actions,customer,requests,slots,config,docs,openapi,pages}*.ts',
-      'apps/api/src/app.ts',
     ],
     rules: {
       'no-restricted-imports': [
@@ -55,6 +54,8 @@ export default tseslint.config(
                 '**/payment/qr-bill*',
                 '**/payment/ledger*',
                 '**/db/payment-ledger*',
+                '**/payment/settings*',
+                '**/db/payment-settings*',
                 'swissqrbill',
                 'swissqrbill/*',
                 'pdfkit',

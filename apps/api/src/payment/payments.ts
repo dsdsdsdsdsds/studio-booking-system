@@ -2,6 +2,7 @@ import type { Locale } from '../i18n/locale'
 import type { MailAttachment } from '../mail/mailer'
 import type { RequestRecord } from '../requests/repository'
 import type { PaymentLedger } from './ledger'
+import type { PaymentSettingsStore } from './settings'
 import type {
   BillingAddress,
   MethodContext,
@@ -78,12 +79,6 @@ function billable(request: RequestRecord): boolean {
   )
 }
 
-/** Whether the studio of the request charges the customer itself. */
-function studioCollects({ request, location }: PaymentContext): boolean {
-  const studio = location.studios.find((s) => s.id === request.studioId)
-  return studio?.paymentRoute === 'via_studio'
-}
-
 /** Lengths as invoices and payment slips allow them. */
 function validAddress(address: BillingAddress): boolean {
   return (
@@ -97,8 +92,19 @@ function validAddress(address: BillingAddress): boolean {
   )
 }
 
-export function createPayments(deps: { ledger: PaymentLedger; method: PaymentMethod }): Payments {
-  const { ledger, method } = deps
+export function createPayments(deps: {
+  ledger: PaymentLedger
+  method: PaymentMethod
+  settings: PaymentSettingsStore
+}): Payments {
+  const { ledger, method, settings } = deps
+
+  /** Whether the studio of the request charges the customer itself. */
+  const studioCollects = async ({ request, config }: PaymentContext): Promise<boolean> => {
+    if (request.studioId === null) return false
+    const { studiosCollecting } = await settings.get(config.tenantId)
+    return studiosCollecting.includes(request.studioId)
+  }
 
   const state = async (context: PaymentContext): Promise<PaymentState> => {
     const { request, config, now } = context
@@ -107,7 +113,7 @@ export function createPayments(deps: { ledger: PaymentLedger; method: PaymentMet
     if (claim?.status === 'paid') return 'paid'
     if (!billable(request)) return 'none'
     if (claim) return 'open'
-    if (studioCollects(context)) return 'via_studio'
+    if (await studioCollects(context)) return 'via_studio'
     // Safety net: `due` normally created the claim when the appointment was confirmed.
     await ledger.open(config.tenantId, request.id, now)
     return 'open'
@@ -125,7 +131,7 @@ export function createPayments(deps: { ledger: PaymentLedger; method: PaymentMet
     ready: (tenantId) => method.ready(tenantId),
 
     async due(context) {
-      if (!billable(context.request) || studioCollects(context)) return
+      if (!billable(context.request) || (await studioCollects(context))) return
       await ledger.open(context.config.tenantId, context.request.id, context.now)
     },
 

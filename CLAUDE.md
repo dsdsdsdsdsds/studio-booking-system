@@ -98,20 +98,23 @@ pnpm-Monorepo, TypeScript strikt, ESM. Interne Pakete werden als TS-Quelle konsu
       Stornoregel (`cancellation_fee`). **`RequestRecord` trägt nichts mehr über die Bezahlung.**
     - `ledger.ts` – `PaymentLedger`: Ablage der Forderungen (offen/bezahlt, Rechnungsadresse),
       Tabelle `payments` (Postgres: `db/payment-ledger.ts`). Eine Forderung gibt es nur, wenn der
-      Kunde der Betreiberin zahlt; kassiert das Studio (`studios.payment_route`), gibt es keine.
+      Kunde der Betreiberin zahlt; kassiert das Studio (`payment_settings.studios_collecting`),
+      gibt es keine.
       Bezahltes bleibt bezahlt, auch nach einer Absage (Rückerstattung von Hand).
     - `method.ts` – `PaymentMethod`: die Art zu bezahlen, nur von `payments.ts` angesprochen.
       `qr-bill-method.ts` (`QrBillPayment`, eigene `TEXTS`, Empfänger via `payeeFromSettings`,
       MWST inklusive, sofort fällig, bezahlt ⇒ ohne Zahlteil) und `qr-bill.ts` (**swissqrbill**,
       pdfkit: `paymentReference`, `qrBillData`, `renderQrBill`, `includedVat`).
     - **ESLint verbietet dem Buchungsteil** Importe aus `payment/qr-bill*`, `payment/ledger*`,
-      `db/payment-ledger*`, `swissqrbill`, `pdfkit`. Zusammengesteckt wird an **einer** Stelle,
+      `payment/settings*`, `db/payment-ledger*`, `db/payment-settings*`, `swissqrbill`, `pdfkit`. Zusammengesteckt wird an **einer** Stelle,
       in `index.ts` (`createPayments({ ledger, method })`).
     - Scheitert die Bezahlung beim Versand der Zusage, geht diese trotzdem hinaus
       (`onPaymentFailure` ⇒ Meldung an die Betreiberin).
-    - Noch nicht verschoben (nur Ablageort, der Buchungsteil liest sie nicht): Konto und MWST in
-      `settings.payee_*`/`vat_*` samt Abschnitt «Bezahlung» der Einstellungsseite, und
-      `studios.payment_route` im Formular des Studios.
+    - `settings.ts` – `PaymentSettingsStore`: eigene Einstellungen des Bezahlteils (Empfänger
+      der QR-Rechnung, MWST, `studiosCollecting` = Studios, die selbst kassieren), Tabelle
+      `payment_settings` (Postgres: `db/payment-settings.ts`). Bearbeitet im Abschnitt
+      «Bezahlung» der Einstellungsseite (`admin/forms.ts` `parsePayment`); `settings` und
+      `studios` tragen nichts mehr zur Bezahlung.
   - `src/i18n/locale.ts` – `Locale` (`en` | `de`), `resolveLocale` (`de-CH` → `de`, unbekannt →
     `en`), `localized` für übersetzbare Daten (`offers.name_i18n`,
     `studios.area_description_i18n`; Basistext ist Rückfall). Die Anfrage speichert die Sprache
@@ -195,7 +198,8 @@ Mandant), `locations`, `studios` (Öffnungszeiten als JSON), `rooms`, `offers`,
 `calendar_sources` (Rolle `room` / `own_availability` / `own_blocked`, Typ `google` / `ical`,
 Semantik `busy` / `free`), `requests` (mit vereinbartem Preis, ohne Zahlungsstatus), `request_proposals`
 (vorgeschlagene Alternativen), `request_events` (Statusprotokoll), `mail_outbox` (zu versendende E-Mails, ohne Personendaten), `payments` (Forderungen des
-Bezahlteils: offen/bezahlt, Rechnungsadresse – gehört nicht zum Buchungsteil).
+Bezahlteils: offen/bezahlt, Rechnungsadresse) und `payment_settings` (Empfänger, MWST, selbst
+kassierende Studios) – beide gehören nicht zum Buchungsteil.
 
 Statusmodell der Anfrage (Code ↔ Pflichtenheft): `requested` angefragt, `confirmed` bestätigt,
 `declined` abgelehnt, `alternative_proposed` Alternative vorgeschlagen, `expired` abgelaufen
@@ -329,11 +333,18 @@ Kalender.
   Rechnung mit Adresse, «bezahlt», Storno mit Rückerstattungshinweis). Kleine Änderung: Wird
   eine zu spät abgesagte Anfrage erst lange nachher bezahlt, zählt die Löschfrist ab der Absage,
   nicht mehr ab der Zahlung.
+- Einstellungen der Bezahlung in eigene Ablage verschoben (Migrationen
+  `0017_silky_morgan_stark.sql` Tabelle `payment_settings`, `0018_copy_payment_settings.sql`
+  **eigene SQL-Migration** zum Übernehmen, `0019_fuzzy_mindworm.sql` entfernt
+  `settings.payee_*`/`vat_*` und `studios.payment_route`). «Wer kassiert» wird neu im Abschnitt
+  «Bezahlung» der Einstellungen angekreuzt, nicht mehr im Formular des Studios. Gegen die
+  bestehende lokale DB (Werte übernommen) und eine leere DB angewendet, Abschnitt im Browser
+  gegen Postgres gespeichert und wieder gelesen.
 - Übersicht der Anfragen (A4) und Warnung vor dem Entfernen eines Studios/Raums mit
   bevorstehenden Terminen gebaut; Übersicht im mobilen Browser gegen lokales Postgres angesehen.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 406, widget 30).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 407, widget 30).
 - Von Hand geprüft gegen lokales Postgres 16 und einen lokalen Feed-Server: `live` liefert Slots
   aus iCal-Feeds (Serie, Belegung), `last_synced_at`/`last_sync_error` werden nachgeführt, ein
   ausgefallener Feed wird mit dem letzten guten Stand weiter bedient.

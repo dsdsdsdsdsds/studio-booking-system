@@ -2,6 +2,7 @@ import type { CalendarSourceRole } from '../calendar/provider'
 import { LOCALES } from '../i18n/locale'
 import { isUsableIban } from '../payment/qr-bill'
 import type { TenantConfig } from '../slots/repository'
+import type { PaymentSettings } from '../payment/settings'
 import type { AdminCalendarSource, AdminSettings, CalendarSourceInput } from './repository'
 
 /** Form fields as text, the way a browser sends them and the page shows them again. */
@@ -111,26 +112,17 @@ export function parseRules(values: FormValues): FormResult<RuleSettings> {
   })
 }
 
-export type PaymentSettings = Pick<
-  AdminSettings,
-  | 'payeeName'
-  | 'payeeIban'
-  | 'payeeStreet'
-  | 'payeeBuildingNumber'
-  | 'payeePostalCode'
-  | 'payeeCity'
-  | 'payeeCountry'
-  | 'vatNumber'
-  | 'vatRateBasisPoints'
->
-
 const VAT_NUMBER = /^CHE-?(\d{3})\.?(\d{3})\.?(\d{3})(?:\s*(MWST|TVA|IVA))?$/i
 
 /**
  * Payee of the QR-bill: all of name, IBAN, postal code and town – or nothing at all (then no
- * bill is created). VAT number and rate belong together and need a payee.
+ * bill is created). VAT number and rate belong together and need a payee. A ticked studio
+ * (`collects_<id>`) charges its customers itself.
  */
-export function parsePayment(values: FormValues): FormResult<PaymentSettings> {
+export function parsePayment(
+  values: FormValues,
+  studioIds: readonly string[],
+): FormResult<PaymentSettings> {
   const errors: Errors = {}
   const field = (name: string) => text(values, name)
   const payee = [
@@ -175,7 +167,25 @@ export function parsePayment(values: FormValues): FormResult<PaymentSettings> {
     payeeCountry: country,
     vatNumber,
     vatRateBasisPoints,
+    studiosCollecting: studioIds.filter((id) => text(values, `collects_${id}`) !== ''),
   })
+}
+
+/** The stored payment settings as form fields. */
+export function paymentToForm(settings: PaymentSettings): FormValues {
+  return {
+    payeeName: settings.payeeName ?? '',
+    payeeIban: settings.payeeIban ?? '',
+    payeeStreet: settings.payeeStreet ?? '',
+    payeeBuildingNumber: settings.payeeBuildingNumber ?? '',
+    payeePostalCode: settings.payeePostalCode ?? '',
+    payeeCity: settings.payeeCity ?? '',
+    payeeCountry: settings.payeeCountry,
+    vatNumber: settings.vatNumber ?? '',
+    vatRatePercent:
+      settings.vatRateBasisPoints === null ? '' : String(settings.vatRateBasisPoints / 100),
+    ...Object.fromEntries(settings.studiosCollecting.map((id) => [`collects_${id}`, 'on'])),
+  }
 }
 
 /** The stored settings as form fields. */
@@ -192,16 +202,6 @@ export function settingsToForm(settings: AdminSettings): FormValues {
     requestExpiryHours: String(settings.requestExpiryHours),
     expiryReminderHours: String(settings.expiryReminderHours),
     freeCancellationHours: String(settings.freeCancellationHours),
-    payeeName: settings.payeeName ?? '',
-    payeeIban: settings.payeeIban ?? '',
-    payeeStreet: settings.payeeStreet ?? '',
-    payeeBuildingNumber: settings.payeeBuildingNumber ?? '',
-    payeePostalCode: settings.payeePostalCode ?? '',
-    payeeCity: settings.payeeCity ?? '',
-    payeeCountry: settings.payeeCountry,
-    vatNumber: settings.vatNumber ?? '',
-    vatRatePercent:
-      settings.vatRateBasisPoints === null ? '' : String(settings.vatRateBasisPoints / 100),
   }
 }
 

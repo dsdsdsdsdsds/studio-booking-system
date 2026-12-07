@@ -21,6 +21,7 @@ function setup() {
     admin: {
       repository: new InMemoryAdminRepository('tenant-1', settings),
       catalog: new InMemoryCatalogRepository(context.config),
+      paymentSettings: context.paymentSettings,
       mailer,
     },
   })
@@ -52,7 +53,6 @@ const mojo = {
   areaDescription: '5 Gehminuten vom Bahnhof Zug',
   areaDescription_en: '5 minutes on foot from Zug station',
   areaDescription_de: '',
-  paymentRoute: 'direct',
   bookingSystem: 'ptminder',
   bookingPortalUrl: 'https://portal.example.test/mojo',
   priority: '1',
@@ -147,12 +147,10 @@ describe('studios and rooms', () => {
       ...mojo,
       address: 'Neugasse 5, 6300 Zug',
       hours_3: '10.30-20',
-      paymentRoute: 'via_studio',
     })
     expect(response.headers.get('location')).toBe('/admin/studios?saved=1')
     expect(studio('mojo')).toMatchObject({
       address: 'Neugasse 5, 6300 Zug',
-      paymentRoute: 'via_studio',
       areaDescriptionI18n: { en: '5 minutes on foot from Zug station' },
       bookingPortalUrl: 'https://portal.example.test/mojo',
     })

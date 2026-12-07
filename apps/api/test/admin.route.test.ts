@@ -6,7 +6,7 @@ import type { AdminSettings } from '../src/admin/repository'
 import { createApp } from '../src/app'
 import { signCustomerToken, signManageToken } from '../src/links/tokens'
 import { InMemoryMailer } from '../src/mail/mailer'
-import { QrBillPayment, payeeFromSettings } from '../src/payment/qr-bill-method'
+import type { PaymentSettings } from '../src/payment/settings'
 import { defaultFeeds, fresh, tenantConfig } from './fixtures'
 import { LINK_SECRET, MAIL_SETTINGS, requestDeps } from './requests.fixtures'
 
@@ -27,27 +27,24 @@ function storedSettings(overrides: Partial<AdminSettings> = {}): AdminSettings {
     requestExpiryHours: 24,
     expiryReminderHours: 4,
     freeCancellationHours: 24,
-    payeeName: null,
-    payeeIban: null,
-    payeeStreet: null,
-    payeeBuildingNumber: null,
-    payeePostalCode: null,
-    payeeCity: null,
-    payeeCountry: 'CH',
-    vatNumber: null,
-    vatRateBasisPoints: null,
     ...overrides,
   }
 }
 
-function setup(overrides: Partial<AdminSettings> = {}) {
+function setup(
+  overrides: Partial<AdminSettings> = {},
+  paymentSettings: Partial<PaymentSettings> = {},
+) {
   const admin = new InMemoryAdminRepository('tenant-1', storedSettings(overrides))
   const context = requestDeps({
     config: tenantConfig(),
     feeds: { ...defaultFeeds(), 'feed-mojo-2': { ...fresh(), ok: false } },
-    // As in production: the QR-bill takes its payee from the settings the pages write.
-    method: new QrBillPayment((tenantId) => admin.getSettings(tenantId).then(payeeFromSettings)),
+    // As in production: the QR-bill takes its payee from the payment part's own settings.
+    qrBill: true,
+    paymentSettings,
   })
+  /** What the payment part has stored. */
+  const payment = () => context.paymentSettings.get('tenant-1')
   const mailer = new InMemoryMailer()
   const app = createApp({
     ...context.deps,
@@ -55,7 +52,12 @@ function setup(overrides: Partial<AdminSettings> = {}) {
     corsOrigins: ['https://example.test'],
     mail: MAIL_SETTINGS,
     linkSecret: LINK_SECRET,
-    admin: { repository: admin, catalog: new InMemoryCatalogRepository(context.config), mailer },
+    admin: {
+      repository: admin,
+      catalog: new InMemoryCatalogRepository(context.config),
+      paymentSettings: context.paymentSettings,
+      mailer,
+    },
   })
   let cookie = ''
   const get = (path: string) => app.request(path, cookie ? { headers: { cookie } } : {})
@@ -89,7 +91,7 @@ function setup(overrides: Partial<AdminSettings> = {}) {
   const useCookie = (value: string) => {
     cookie = value
   }
-  return { ...context, admin, mailer, get, post, login, loginLink, useCookie }
+  return { ...context, admin, mailer, get, post, login, loginLink, useCookie, payment }
 }
 
 describe('login to the settings', () => {
@@ -266,7 +268,7 @@ describe('settings', () => {
   })
 
   it('saves the payee of the QR-bill with VAT details', async () => {
-    const { post, get, login, admin } = setup()
+    const { post, get, login, payment } = setup()
     await login()
     expect(await (await get('/admin')).text()).toContain('Bezahlung: nicht eingerichtet')
     const response = await post('/admin/settings', {
@@ -282,7 +284,7 @@ describe('settings', () => {
       vatRatePercent: '8,1 %',
     })
     expect(response.headers.get('location')).toBe('/admin/settings?saved=1')
-    expect(admin.settings).toMatchObject({
+    expect(await payment()).toMatchObject({
       payeeName: 'Pilates Beispiel',
       payeeIban: 'CH58 0079 1123 0008 8901 2',
       payeeCountry: 'CH',
@@ -313,7 +315,7 @@ describe('settings', () => {
       'in Prozent',
     ],
   ])('refuses %s', async (_case, wrong, message) => {
-    const { post, login, admin } = setup()
+    const { post, login, payment } = setup()
     await login()
     const response = await post('/admin/settings', {
       section: 'payment',
@@ -325,11 +327,11 @@ describe('settings', () => {
     })
     expect(response.status).toBe(422)
     expect(await response.text()).toContain(message)
-    expect(admin.settings.payeeName).toBeNull()
+    expect((await payment()).payeeName).toBeNull()
   })
 
   it('wants the account details before VAT details, and removes everything when emptied', async () => {
-    const { post, login, admin } = setup({ payeeName: 'X', payeeIban: IBAN })
+    const { post, login, payment } = setup({}, { payeeName: 'X', payeeIban: IBAN })
     await login()
     const vatOnly = await post('/admin/settings', {
       section: 'payment',
@@ -341,7 +343,22 @@ describe('settings', () => {
 
     const emptied = await post('/admin/settings', { section: 'payment' })
     expect(emptied.status).toBe(303)
-    expect(admin.settings).toMatchObject({ payeeName: null, payeeIban: null, vatNumber: null })
+    expect(await payment()).toMatchObject({ payeeName: null, payeeIban: null, vatNumber: null })
+  })
+
+  it('lets the operator say which studios charge their customers themselves', async () => {
+    const { post, get, login, payment } = setup()
+    await login()
+    const page = await (await get('/admin/settings')).text()
+    expect(page).toContain('Studios, die dem Kunden selbst verrechnen')
+    expect(page).toContain('Zürich – Studio xoxo')
+
+    await post('/admin/settings', { section: 'payment', collects_xoxo: 'on', collects_nope: 'on' })
+    expect((await payment()).studiosCollecting).toEqual(['xoxo'])
+    expect(await (await get('/admin/settings')).text()).toMatch(/name="collects_xoxo"\s+checked/)
+    // An unticked box is simply not sent.
+    await post('/admin/settings', { section: 'payment' })
+    expect((await payment()).studiosCollecting).toEqual([])
   })
 
   it('saves the rules, in hours where the form asks for hours', async () => {

@@ -15,15 +15,6 @@ export interface AdminSettings {
   requestExpiryHours: number
   expiryReminderHours: number
   freeCancellationHours: number
-  payeeName: string | null
-  payeeIban: string | null
-  payeeStreet: string | null
-  payeeBuildingNumber: string | null
-  payeePostalCode: string | null
-  payeeCity: string | null
-  payeeCountry: string
-  vatNumber: string | null
-  vatRateBasisPoints: number | null
 }
 
 /** A calendar as the operator manages it, with its sync status (A8). */

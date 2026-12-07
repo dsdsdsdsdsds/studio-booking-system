@@ -36,8 +36,6 @@ export interface StudioConfig {
   areaDescription: string | null
   areaDescriptionI18n: Translations
   openingHours: OpeningHours[]
-  /** `via_studio` = the studio charges the customer; no payment status is kept here. */
-  paymentRoute: 'direct' | 'via_studio'
   rooms: RoomConfig[]
 }
 

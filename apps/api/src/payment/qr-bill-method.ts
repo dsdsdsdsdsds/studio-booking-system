@@ -1,5 +1,4 @@
 import { formatReference } from 'swissqrbill/utils'
-import type { AdminSettings } from '../admin/repository'
 import { localized } from '../i18n/locale'
 import type { Locale } from '../i18n/locale'
 import { formatAppointment, formatDate, formatMoney } from '../mail/format'
@@ -7,6 +6,7 @@ import type { MailAttachment } from '../mail/mailer'
 import type { MethodContext, PaymentInstructions, PaymentMethod } from './method'
 import { formatVatRate, includedVat, qrBillData, renderQrBill } from './qr-bill'
 import type { PayeeConfig, QrBillDocument } from './qr-bill'
+import type { PaymentSettings } from './settings'
 
 /** Wording of the QR-bill and of what is said about it, per language. */
 interface Texts {
@@ -66,9 +66,8 @@ const TEXTS: Record<Locale, Texts> = {
   },
 }
 
-/** The payee of the QR-bill from the tenant's settings; `null` while it is not set up. */
-export function payeeFromSettings(settings: AdminSettings | null): PayeeConfig | null {
-  if (!settings) return null
+/** The payee of the QR-bill from the payment settings; `null` while it is not set up. */
+export function payeeFromSettings(settings: PaymentSettings): PayeeConfig | null {
   const { payeeName, payeeIban, payeePostalCode, payeeCity } = settings
   if (!payeeName || !payeeIban || !payeePostalCode || !payeeCity) return null
   return {

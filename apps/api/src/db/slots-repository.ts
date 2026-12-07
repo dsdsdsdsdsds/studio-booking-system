@@ -105,7 +105,6 @@ export class DrizzleSlotsRepository implements SlotsRepository {
             areaDescription: studio.areaDescription,
             areaDescriptionI18n: studio.areaDescriptionI18n,
             openingHours: studio.openingHours,
-            paymentRoute: studio.paymentRoute,
             rooms: roomRows
               .filter((room) => room.studioId === studio.id)
               .map((room) => ({

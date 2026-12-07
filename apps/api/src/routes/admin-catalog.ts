@@ -86,7 +86,6 @@ const en = {
     noRooms: 'No room yet – nothing can be offered here.',
     noAddress: 'no address yet',
     closed: 'No opening hours yet – nothing is offered here.',
-    routes: { direct: 'Customer pays you', via_studio: 'Studio charges the customer' },
     remove: 'Remove',
   },
   location: {
@@ -107,7 +106,6 @@ const en = {
     bookingPortalUrl: 'Link to the booking portal of the studio',
     portalHint: 'Appears in your notification, so that you can book the room.',
     priority: 'Order (the lower number is preferred)',
-    paymentRoute: 'Payment',
     hoursTitle: 'Opening hours',
     hoursHint: 'Per day, for example 08:00–12:00, 14:00–20:00. Empty = closed.',
     removeTitle: 'Remove studio',
@@ -187,7 +185,6 @@ const de: typeof en = {
     noRooms: 'Noch kein Raum – hier kann nichts angeboten werden.',
     noAddress: 'noch keine Adresse',
     closed: 'Noch keine Öffnungszeiten – hier wird nichts angeboten.',
-    routes: { direct: 'Kunde bezahlt dich', via_studio: 'Studio verrechnet dem Kunden' },
     remove: 'Entfernen',
   },
   location: {
@@ -208,7 +205,6 @@ const de: typeof en = {
     bookingPortalUrl: 'Link zum Buchungsportal des Studios',
     portalHint: 'Erscheint in deiner Benachrichtigung, damit du den Raum buchen kannst.',
     priority: 'Reihenfolge (die kleinere Zahl wird bevorzugt)',
-    paymentRoute: 'Bezahlung',
     hoursTitle: 'Öffnungszeiten',
     hoursHint: 'Je Tag, zum Beispiel 08:00–12:00, 14:00–20:00. Leer = geschlossen.',
     removeTitle: 'Studio entfernen',
@@ -306,7 +302,6 @@ function studiosPage(t: Texts, config: TenantConfig, notice: Page | ''): Page {
                     html`<div class="card">
                       <strong>${studio.name}</strong><br />
                       ${studio.address ?? t.studios.noAddress}<br />
-                      ${t.studios.routes[studio.paymentRoute]}<br />
                       ${hours(studio) || html`<span class="field-error">${t.studios.closed}</span>`}
                       <ul class="plain">
                         ${
@@ -341,10 +336,6 @@ function studioForm(t: Texts, values: FormValues, errors: Errors, removeUrl: str
       ${LOCALES.map((locale) =>
         f(`areaDescription_${locale}`, t.studio.areaIn(t.languages[locale])),
       )}
-      ${choice(t, values, errors, 'paymentRoute', t.studio.paymentRoute, [
-        ['direct', t.studios.routes.direct],
-        ['via_studio', t.studios.routes.via_studio],
-      ])}
       ${choice(t, values, errors, 'bookingSystem', t.studio.bookingSystem, [
         ['ptminder', t.studio.systems.ptminder],
         ['kenko', t.studio.systems.kenko],

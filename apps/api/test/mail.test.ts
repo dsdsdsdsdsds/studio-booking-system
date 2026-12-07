@@ -219,9 +219,7 @@ describe('e-mails for a request', () => {
   })
 
   it('copes with a studio without an address and with payment through the studio', async () => {
-    const config = tenantConfig()
-    config.locations[1]!.studios[0]!.paymentRoute = 'via_studio'
-    const { deps, mailDeps, mailer } = requestDeps({ config })
+    const { deps, mailDeps, mailer } = requestDeps({ studiosCollecting: ['xoxo'] })
     await submitRequest(deps, anna({ location: 'zuerich', start: wed(14) }))
     await confirmRequest(deps, input)
     await deliverMail(mailDeps, 'default')

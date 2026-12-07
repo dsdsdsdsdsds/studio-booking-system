@@ -3,6 +3,7 @@ import { InMemoryPaymentLedger } from '../src/payment/ledger'
 import { noMethod } from '../src/payment/method'
 import type { PaymentContext, PaymentMethod } from '../src/payment/method'
 import { createPayments } from '../src/payment/payments'
+import { InMemoryPaymentSettingsStore, NO_PAYMENT_SETTINGS } from '../src/payment/settings'
 import type { RequestRecord } from '../src/requests/repository'
 import { NOW, tenantConfig, wed } from './fixtures'
 
@@ -16,7 +17,8 @@ const invoicing: PaymentMethod = {
 function setup(method: PaymentMethod = invoicing) {
   const config = tenantConfig()
   const ledger = new InMemoryPaymentLedger()
-  const payments = createPayments({ ledger, method })
+  const settings = new InMemoryPaymentSettingsStore()
+  const payments = createPayments({ ledger, method, settings })
   const location = config.locations[0]!
   /** A request in Studio Mojo (Zug) in the given state. */
   const context = (changes: Partial<RequestRecord> = {}, id = 'r1'): PaymentContext => ({
@@ -37,9 +39,8 @@ function setup(method: PaymentMethod = invoicing) {
       ...changes,
     } as RequestRecord,
   })
-  const viaStudio = () => {
-    location.studios[0]!.paymentRoute = 'via_studio'
-  }
+  const viaStudio = () =>
+    settings.save('tenant-1', { ...NO_PAYMENT_SETTINGS, studiosCollecting: ['mojo'] })
   return { payments, ledger, context, viaStudio }
 }
 
@@ -60,7 +61,7 @@ describe('payment part: what is owed', () => {
 
   it('keeps no claim when the studio charges the customer', async () => {
     const { payments, context, viaStudio, ledger } = setup()
-    viaStudio()
+    await viaStudio()
     await payments.due(context())
     expect(await payments.state(context())).toBe('via_studio')
     expect(ledger.claims.size).toBe(0)

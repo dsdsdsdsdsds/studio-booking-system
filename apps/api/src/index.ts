@@ -17,6 +17,7 @@ import { createPayments } from './payment/payments'
 import { QrBillPayment, payeeFromSettings } from './payment/qr-bill-method'
 import { createDb } from './db/client'
 import { DrizzleMailOutbox } from './db/mail-outbox'
+import { DrizzlePaymentSettingsStore } from './db/payment-settings'
 import { DrizzleRequestsRepository } from './db/requests-repository'
 import { DrizzleSlotsRepository } from './db/slots-repository'
 import { loadEnv } from './env'
@@ -51,9 +52,11 @@ const admin = new DrizzleAdminRepository(db)
 // The payment part: its own storage of what is owed and paid, and the way of paying. The
 // booking part only knows the `Payments` interface; to pay another way, put another
 // `PaymentMethod` here.
+const paymentSettings = new DrizzlePaymentSettingsStore(db)
 const payment = createPayments({
   ledger: new DrizzlePaymentLedger(db),
-  method: new QrBillPayment((tenantId) => admin.getSettings(tenantId).then(payeeFromSettings)),
+  method: new QrBillPayment((tenantId) => paymentSettings.get(tenantId).then(payeeFromSettings)),
+  settings: paymentSettings,
 })
 
 const services = {
@@ -118,7 +121,7 @@ const app = createApp({
   mail,
   linkSecret,
   onMailQueued: () => mailPump.kick(),
-  admin: { repository: admin, catalog: new DrizzleCatalogRepository(db), mailer },
+  admin: { repository: admin, catalog: new DrizzleCatalogRepository(db), paymentSettings, mailer },
   tenantSlug: env.TENANT_SLUG,
   corsOrigins: env.CORS_ORIGINS,
   clientKey: (c) => {

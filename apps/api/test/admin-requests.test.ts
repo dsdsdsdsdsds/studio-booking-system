@@ -23,6 +23,7 @@ function setup() {
     admin: {
       repository: new InMemoryAdminRepository('tenant-1', settings),
       catalog: new InMemoryCatalogRepository(context.config),
+      paymentSettings: context.paymentSettings,
       mailer,
     },
   })

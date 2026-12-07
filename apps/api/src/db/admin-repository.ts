@@ -52,15 +52,6 @@ export class DrizzleAdminRepository implements AdminRepository {
       requestExpiryHours: row.requestExpiryHours,
       expiryReminderHours: row.expiryReminderHours,
       freeCancellationHours: row.freeCancellationHours,
-      payeeName: row.payeeName,
-      payeeIban: row.payeeIban,
-      payeeStreet: row.payeeStreet,
-      payeeBuildingNumber: row.payeeBuildingNumber,
-      payeePostalCode: row.payeePostalCode,
-      payeeCity: row.payeeCity,
-      payeeCountry: row.payeeCountry,
-      vatNumber: row.vatNumber,
-      vatRateBasisPoints: row.vatRateBasisPoints,
     }
   }
 

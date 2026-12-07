@@ -199,8 +199,8 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
     - **Vorschläge zurückziehen oder ersetzen:** umgesetzt. Solange der Kunde nicht geantwortet
       hat, kann die Betreiberin die Vorschläge zurückziehen (Anfrage ablehnen, mit Nachricht)
       oder durch andere Zeiten ersetzen (neue E-Mail, Frist beginnt neu).
-    - Noch zu bestätigen: **Kunde kann eine offene Anfrage zurückziehen** (Link in der
-      Eingangsbestätigung) – steht so nicht im Pflichtenheft.
+    - **Kunde kann eine offene Anfrage zurückziehen** (Link in der Eingangsbestätigung) –
+      bestätigt von der Betreiberin (2026-12-07); im Pflichtenheft nachgeführt.
     - **Geld fliesst nie automatisch:** Bleibt nach später Absage der Betrag geschuldet oder ist
       eine Rückerstattung fällig, steht das in der E-Mail an die Betreiberin und auf ihrer Seite;
       einziehen bzw. zurückzahlen muss sie selbst.
@@ -318,16 +318,15 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Rückerstattung).
     - **Beim Buchungsteil bleiben:** der vereinbarte Preis der Anfrage und die Stornoregel
       (wann ein abgesagter Termin geschuldet bleibt).
-    - **Noch am alten Ort gespeichert** (der Buchungsteil liest sie nicht mehr): Konto und MWST
-      in den allgemeinen Einstellungen, «wer kassiert» beim Studio. Bei einer anderen
-      Bezahllösung wären diese Abschnitte der Einstellungen zu ersetzen, nicht der Buchungsteil.
-      Ob sie auch in eine eigene Ablage des Bezahlteils wandern sollen, ist offen.
+    - **Auch die Einstellungen sind verschoben (2026-12-07):** Konto, MWST und «welches Studio
+      kassiert selbst» liegen in einer eigenen Ablage des Bezahlteils. «Wer kassiert» wird neu
+      im Abschnitt «Bezahlung» der Einstellungen angekreuzt, nicht mehr beim Studio.
     - Kleine Verhaltensänderung: Die Löschfrist einer zu spät abgesagten Anfrage zählt ab der
       Absage, auch wenn erst viel später bezahlt wird (vorher: ab der Zahlung).
-    - **Preise an zwei Orten:** Angebote und Preise stehen auch auf der Webseite und werden dort
-      von Hand gepflegt (Antwort der Betreiberin). Massgeblich für Anfrage und Rechnung ist der
-      Preis im Buchungssystem; weichen die beiden ab, sieht der Kunde zwei Preise. Die Webseite
-      könnte die Angebote aus `GET /v1/config` lesen – nicht entschieden.
+    - **Preise an zwei Orten – entschieden (2026-12-07):** Angebote und Preise stehen auch
+      auf der Webseite und werden dort von Hand gepflegt; die Webseite liest sie **nicht** aus
+      dem Buchungssystem. Massgeblich für Anfrage und Rechnung ist der Preis im Buchungssystem;
+      beide Orte sind bei einer Preisänderung von Hand nachzuführen.
     - **Buchhaltung:** halbautomatisch mit einer Buchhaltungssoftware ohne API. Das
       Buchungssystem übernimmt keine Buchhaltung: keine fortlaufenden Rechnungsnummern (die
       Anfragenummer dient als Rechnungsnummer), keine Gutschriften, keine Umsatzlisten, kein

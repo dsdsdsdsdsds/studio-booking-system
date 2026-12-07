@@ -117,8 +117,6 @@ export function parseStudio(values: FormValues, locationId: string): CatalogResu
   if (system !== 'ptminder' && system !== 'kenko' && system !== 'other') {
     errors.bookingSystem = 'choice'
   }
-  const route = text(values, 'paymentRoute')
-  if (route !== 'direct' && route !== 'via_studio') errors.paymentRoute = 'choice'
   const openingHours: OpeningHours[] = []
   for (const weekday of WEEKDAYS) {
     const periods = parsePeriods(text(values, `hours_${weekday}`), weekday)
@@ -135,7 +133,6 @@ export function parseStudio(values: FormValues, locationId: string): CatalogResu
     bookingPortalUrl,
     priority: integer(values, 'priority', errors, 1, 99),
     openingHours,
-    paymentRoute: route === 'via_studio' ? 'via_studio' : 'direct',
   })
 }
 
@@ -148,7 +145,6 @@ export function studioToForm(studio: StudioConfig | null): FormValues {
     bookingSystem: studio?.bookingSystem ?? 'other',
     bookingPortalUrl: studio?.bookingPortalUrl ?? '',
     priority: String(studio?.priority ?? 1),
-    paymentRoute: studio?.paymentRoute ?? 'direct',
     ...Object.fromEntries(
       WEEKDAYS.map((weekday) => [
         `hours_${weekday}`,

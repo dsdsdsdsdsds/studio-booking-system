@@ -20,6 +20,7 @@ import { LINK_SECRET, MAIL_SETTINGS, anna, requestDeps } from './requests.fixtur
 interface Setup {
   config: TenantConfig
   payee: PayeeConfig | null
+  studiosCollecting?: string[]
 }
 
 // Example account from the SIX implementation guidelines, not a real one.
@@ -163,10 +164,7 @@ describe('invoice with the address of the customer', () => {
     const withoutPayee = await confirmedRequest(noBilling())
     expect(await code(requestInvoice(withoutPayee.deps, { ...input, address }))).toBe('not_open')
 
-    const viaStudio = billing()
-    for (const location of viaStudio.config.locations) {
-      for (const studio of location.studios) studio.paymentRoute = 'via_studio'
-    }
+    const viaStudio = { ...billing(), studiosCollecting: ['mojo', 'xoxo'] }
     const charged = await confirmedRequest(viaStudio)
     expect(await code(requestInvoice(charged.deps, { ...input, address }))).toBe('not_open')
 
