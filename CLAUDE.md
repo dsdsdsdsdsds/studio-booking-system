@@ -99,8 +99,10 @@ jetzt vollständig installiert und ausgeführt:
 - Migration `apps/api/drizzle/0000_wooden_baron_zemo.sql` erzeugt und eingecheckt. Gegen ein
   lokales Postgres 16 geprüft: `pnpm db:migrate`, `pnpm db:seed` (zweimal, idempotent), API mit
   `CALENDAR_PROVIDER=fixture`: `/health` und `/v1/slots` antworten mit 200.
-- Der Seed legt keine Kalenderquellen an, `/v1/slots` liefert deshalb nach dem Seed eine leere
-  Slot-Liste (gewollt, Sicherheitsprinzip). Mit von Hand eingefügten Kalenderquellen und einem
+- Der Seed legt ohne Schalter keine Kalenderquellen an, `/v1/slots` liefert dann eine leere
+  Slot-Liste (gewollt, Sicherheitsprinzip). Nur für die lokale Entwicklung: `SEED_DEV_CALENDARS=true`
+  legt Platzhalter-Quellen an (`db/seed-dev-calendars.ts`), die mit `CALENDAR_PROVIDER=fixture`
+  Slots ergeben. Mit von Hand eingefügten Kalenderquellen und einem
   bestätigten Termin lieferte `DrizzleSlotsRepository` + Fixture-Provider die erwarteten Slots
   (Termin blockiert, Reisezeit-Puffer am anderen Standort).
 - `vite build` des Widgets läuft durch. Nicht geprüft: `docker compose up` (lokal lief Postgres

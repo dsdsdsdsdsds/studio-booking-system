@@ -33,9 +33,11 @@ pnpm dev                             # API auf http://localhost:3000
 curl 'http://localhost:3000/v1/slots?locations=zug,zuerich&offer=einzelstunde'
 ```
 
-Der Seed legt noch keine Kalenderquellen an, und Google/iCal sind noch nicht angebunden; die
-Antwort enthält deshalb vorerst keine Slots (fehlende Daten gelten als «belegt»).
-`CALENDAR_PROVIDER=fixture` liefert erfundene Daten, sobald Kalenderquellen in der DB stehen.
+Google/iCal sind noch nicht angebunden. Für die lokale Entwicklung legt der Seed mit
+`SEED_DEV_CALENDARS=true` (in `.env.example` gesetzt) Platzhalter-Kalenderquellen an, und
+`CALENDAR_PROVIDER=fixture` liefert dazu erfundene Daten (täglich 08:00–18:00 verfügbar, Räume
+frei). Ohne den Schalter gibt es keine Kalenderquellen und damit keine Slots (fehlende Daten gelten
+als «belegt»). In Produktion beide Variablen nicht setzen.
 
 ## Prüfen
 
