@@ -49,4 +49,3 @@ web_environment:
   - CORS_ORIGINS=https://studio-booking.ddev.site:5173
   - BOOKING_PAGE_URL=https://studio-booking.ddev.site:5173
   - VITE_API_URL=https://studio-booking.ddev.site
-  - __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.ddev.site

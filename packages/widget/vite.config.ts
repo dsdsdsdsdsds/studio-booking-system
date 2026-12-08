@@ -5,6 +5,8 @@ import { defineConfig } from 'vitest/config'
 // A Web Component build (defineCustomElement) for third-party pages follows later (K9).
 export default defineConfig({
   plugins: [vue()],
+  // The preview page is also served through ddev's router (https://<project>.ddev.site).
+  server: { allowedHosts: ['.ddev.site'] },
   test: { environment: 'happy-dom' },
   build: {
     lib: {
