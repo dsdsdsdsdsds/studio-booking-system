@@ -189,6 +189,116 @@ im Code so umgesetzt und mit Tests belegt; bitte bestätigen oder korrigieren.
       Turnstile) oder Bestätigungslink, bevor die Anfrage zählt.
     - Die Einwilligung gibt der Assistent im Namen des Kunden; prüfen lässt sich das nicht.
     - Mit einem echten Assistenten ist das noch nicht ausprobiert.
+    - **Erweiterung für Agenten – Konzept (2026-12-16), noch nichts gebaut.** Stand heute: Ein
+      Agent liest `GET /v1/slots` und sendet mit `POST /v1/requests` **eine** Zeit. Die Antwort
+      enthält Anfragenummer, Status `requested` und Antwortfrist. Alles Weitere (Zusage,
+      Vorschläge, Absage) erfährt nur der Kunde per E-Mail; sein Link (`/r/c1.…`) steht nur
+      dort. Vier Lücken, je mit Vorschlag und den Entscheiden der Betreiberin:
+
+      **(1) Mehrere akzeptable Termine in einer Anfrage**
+      - _Heute:_ Eine Anfrage = eine Zeit. Wer drei Zeiten akzeptiert, schickt drei Anfragen:
+        drei Eingangsbestätigungen, drei Benachrichtigungen, drei von fünf erlaubten Anfragen
+        je 10 Minuten verbraucht – und die Betreiberin könnte versehentlich zwei davon
+        bestätigen (zwei Zusagen, zwei Rechnungen).
+      - _Vorschlag:_ Die Anfrage bleibt **eine** Anfrage mit einer ersten Wahl (`start`, wie
+        heute) und trägt zusätzlich eine geordnete Liste weiterer akzeptabler Zeiten
+        (`alsoAcceptable: [{ location, start }]`). Gespeichert wie die Alternativen der
+        Betreiberin (gleiche Form wie `request_proposals`: Standort, Studio, Raum, Zeit), aber
+        als «vom Kunden vorab akzeptiert» gekennzeichnet. Jede Zeit wird beim Absenden wie
+        heute geprüft (muss jetzt anfragbar sein). Auf der Seite der Anfrage sieht die
+        Betreiberin alle Zeiten und bestätigt **eine** davon direkt – die Anfrage wird auf
+        diese Zeit verschoben (derselbe Mechanismus wie bei einer angenommenen Alternative)
+        und im selben Schritt bestätigt, ohne Rückfrage beim Kunden. Eine Eingangsbestätigung
+        und eine Benachrichtigung mit allen Zeiten; die Zusage nennt die gewählte.
+      - _Entscheide:_ (a) Wie viele Zeiten höchstens (Vorschlag: 5 inkl. erster Wahl)?
+        (b) Dürfen die Zeiten an verschiedenen Standorten liegen (Vorschlag: ja), aber nur ein
+        Angebot je Anfrage (Vorschlag: ja)? (c) Ist eine der Zeiten beim Absenden nicht (mehr)
+        anfragbar: ganze Anfrage ablehnen oder nur die gültigen übernehmen und in der Antwort
+        sagen, welche (Vorschlag: gültige übernehmen, mindestens eine muss gültig sein)?
+        (d) Falls «offene Anfragen blockieren» eingeschaltet ist: hält dann nur die erste Wahl
+        ihre Zeit oder alle (Vorschlag: nur die erste)? (e) Nur über die API oder auch im
+        Formular für Menschen (Vorschlag: zuerst nur API)?
+
+      **(2) Idempotenz-Schlüssel für `POST /v1/requests`**
+      - _Heute:_ Schutz nur über den Inhalt: gleiche E-Mail, gleicher Standort, gleiches Angebot
+        und gleiche Zeit, solange die Anfrage offen ist ⇒ `200` mit der bestehenden Anfrage,
+        keine zweite E-Mail. Lücken: Ist die erste Anfrage inzwischen bestätigt, abgelehnt
+        oder verfallen, legt ein verspäteter Wiederholversuch eine **neue** Anfrage an; ein
+        Wiederholversuch mit leicht anderem Inhalt ebenso; mit mehreren Zeiten (1) wird der
+        Vergleich über den Inhalt unscharf. Ein Agent kann zudem nicht unterscheiden, ob sein
+        erster Versuch angekommen ist.
+      - _Vorschlag:_ Optionaler Header `Idempotency-Key` (vom Absender gewählte Zeichenfolge,
+        z. B. eine UUID, höchstens 255 Zeichen). Gespeichert an der Anfrage
+        (`requests.idempotency_key`, eindeutig je Mandant) zusammen mit einem Fingerabdruck
+        des Inhalts. Gleicher Schlüssel + gleicher Inhalt ⇒ `200` mit der ursprünglichen
+        Antwort und dem **heutigen** Status, egal wie viel Zeit vergangen ist; gleicher
+        Schlüssel + anderer Inhalt ⇒ `422 idempotency_key_reused`, nichts wird gespeichert.
+        Der bisherige Schutz über den Inhalt bleibt für Absender ohne Schlüssel (Formular).
+      - _Entscheide:_ (a) Wie lange gilt ein Schlüssel (Vorschlag: so lange wie die Anfrage
+        selbst gespeichert ist; Alternative: 24 h)? (b) Zählen Wiederholungen mit bekanntem
+        Schlüssel gegen das Rate-Limit (Vorschlag: ja, sonst lässt sich darüber beliebig oft
+        anfragen)? (c) Soll die Anleitung für Assistenten den Schlüssel nur empfehlen oder
+        verlangen (Vorschlag: empfehlen)?
+
+      **(3) Abfragbarer Status ohne E-Mail-Link**
+      - _Heute:_ Der Agent kennt nach dem Absenden nur die Anfragenummer. Ob bestätigt,
+        abgelehnt, verfallen oder ob Alternativen vorgeschlagen wurden, steht nur in den
+        E-Mails an den Kunden. Die Anfragenummer allein taugt nicht als Schlüssel (kurz,
+        erratbar).
+      - _Vorschlag:_ Die Antwort auf `POST /v1/requests` enthält neu einen **Status-Link**
+        (`statusUrl`), signiert wie die übrigen Links, aber eine eigene Art, die **nur lesen**
+        darf. `GET /v1/requests/{token}` liefert als JSON: Anfragenummer, Status, Zeit,
+        Standort, Angebot, Antwortfrist, bei «Alternative vorgeschlagen» die vorgeschlagenen
+        Zeiten, bei einem bestätigten Termin die Absagefrist. Keine Kontaktdaten des Kunden in
+        der Antwort. Gültig wie der Link des Kunden (bis 60 Tage nach dem Termin). Den Link
+        gibt es nur in der Antwort auf das **erste** Absenden und bei einer Wiederholung mit
+        passendem Idempotenz-Schlüssel (2) – nicht bei der Erkennung über den Inhalt, sonst
+        käme jeder an den Status, der E-Mail und Zeit eines Kunden errät. Abfragen ist ein
+        eigener, grosszügigerer Rate-Limit-Topf; die Antwort nennt, wann sich Nachfragen
+        frühestens lohnt.
+      - _Entscheide:_ (a) Nur lesen – oder soll ein Agent mit einem zweiten, stärkeren Link
+        auch **handeln** dürfen (Vorschlag annehmen, Anfrage zurückziehen, Termin absagen;
+        Vorschlag: zuerst nur lesen)? (b) Darf die Antwort nach der Zusage Studio und Adresse
+        enthalten (die Seite des Kunden zeigt sie dann; Vorschlag: ja, vorher nie – K8)?
+        (c) Reicht Nachfragen (Polling), oder soll ein Agent später eine Adresse hinterlegen
+        können, an die das System Statuswechsel meldet (Webhook; Vorschlag: vorerst nur
+        Nachfragen)? (d) Soll der Status-Link auch in der Eingangsbestätigung an den Kunden
+        stehen (Vorschlag: nein, der Kunde hat seinen eigenen Link)?
+
+      **(4) Abgleich-Endpunkt für Terminvorschläge**
+      - _Heute:_ Ein Agent holt mit `GET /v1/slots` alle freien Zeiten eines Zeitraums (bis
+        6 Wochen) und gleicht selbst ab. Das funktioniert, liefert aber viel mehr Daten als
+        nötig, und «die nächste freie Zeit neben meinem Wunsch» muss er selbst suchen.
+      - _Vorschlag:_ `POST /v1/slots/match` mit Angebot, optional Standorten und einer Liste
+        von Wunschzeiten (`candidates: [{ start, location? }]`). Antwort je Wunschzeit:
+        `available: true` mit der Zeit, wie `/v1/slots` sie liefert – oder `available: false`
+        und `next`: die nächste anfragbare Zeit (oder `null`). Gleiche Berechnung wie
+        `/v1/slots` (eine Abfrage über den ganzen Bereich), nur lesend, speichert nichts,
+        braucht keine Personendaten. **«Passt» ist eine Momentaufnahme, keine Reservation** –
+        wie überall sperrt erst die Bestätigung. Der Grund, warum eine Zeit nicht passt, wird
+        nicht genannt (weder «Studio belegt» noch «Trainerin nicht verfügbar»), damit der
+        Endpunkt nicht mehr verrät als `/v1/slots`. Danach sendet der Agent die passenden
+        Zeiten in **einer** Anfrage (1).
+      - _Entscheide:_ (a) Wie viele Wunschzeiten je Aufruf (Vorschlag: 10)? (b) Was heisst
+        «nächste Alternative»: die nächste **spätere** Zeit oder die zeitlich **nächstgelegene**
+        davor oder danach (Vorschlag: nächstgelegene, bei Gleichstand die spätere)? (c) Nur am
+        selben Tag oder beliebig weit (Vorschlag: höchstens 7 Tage entfernt, sonst `null`)?
+        (d) Nur am gewünschten Standort oder an allen angefragten (Vorschlag: zuerst gleicher
+        Standort, sonst ein anderer der angefragten)? (e) Wunschzeit, die nicht auf die volle
+        oder halbe Stunde fällt: ablehnen oder als «passt nicht» mit nächster Zeit beantworten
+        (Vorschlag: Letzteres)? (f) Eigenes Rate-Limit (Vorschlag: 30 Aufrufe je 10 Minuten)?
+
+      **Übergreifend**
+      - _Reihenfolge (Vorschlag):_ (2) → (3) → (4) → (1). (2) und (3) sind klein und ändern
+        nichts für die Betreiberin; (4) ist nur lesend; (1) greift in ihre Seite, die E-Mails
+        und das Bestätigen ein und braucht eine Schemaänderung.
+      - Jeder Punkt erweitert die öffentlichen Antworten: `openapi.ts` und `llms.txt` sind
+        nachzuführen (der Test prüft die Schemas), der Spamschutz bleibt unbeschrieben.
+      - (3) und (4) öffnen neue lesende Zugänge ohne Formular. Sie fallen nicht unter den
+        Spamschutz des Absendens und brauchen eigene Rate-Limits.
+      - _Entscheid:_ Bleibt es bei der HTTP-Schnittstelle, oder soll später zusätzlich ein
+        eigener Zugang für Assistenten dazukommen (z. B. ein MCP-Server, der dieselben vier
+        Aufrufe anbietet)? Nicht Teil dieses Konzepts.
 
 31. **Alternativen und Storno – Entscheide vom 2026-12-07:**
     - **Annahme einer Alternative bestätigt nicht automatisch** – bleibt so. Nimmt der Kunde

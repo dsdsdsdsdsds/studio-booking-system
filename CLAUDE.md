@@ -375,6 +375,9 @@ Kalender.
   (30 Termine: Zahlteil auf Seite 2). Die Hinweise beim direkten Buchen stehen auf der Seite.
 - `.ddev/config.yaml` für die lokale Entwicklung mit ddev angelegt – **nie gestartet** (hier kein
   Docker); `docker-compose.yml` bleibt, bis ddev einmal erfolgreich lief.
+- Konzept «Erweiterung für Agenten» (mehrere akzeptable Termine, Idempotenz-Schlüssel,
+  Status-Abfrage, Abgleich-Endpunkt) steht in `docs/offene-fragen.md` unter Frage 30 –
+  **nichts davon gebaut**, die Entscheide der Betreiberin stehen aus.
 - Noch nicht gebaut: TWINT-/Payrexx-Link, Einbau in die
   Nuxt-Webseite (dort noch nie ausprobiert).
 - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check` grün (core 72 Tests, api 437, widget 30).
